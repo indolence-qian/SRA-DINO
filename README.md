@@ -60,6 +60,17 @@ To export full-color heatmaps and overlays from existing locked predictions,
 run `bash run_render_four_dataset_heatmaps.sh`. It uses CPU/Pillow/NumPy and
 provides a downloadable gallery without retraining; see [heatmap export](docs/four_dataset_heatmaps.md).
 
+## HR normal-memory comparison
+
+For the **same-DINO five-view HR comparison of the original four normal
+references versus PatchCore-style normal memories**, run
+`bash run_patchcore_hr_comparison.sh`. It reuses the frozen four-dataset v1
+weights/predictions, compares six preset arms (including the exact original four
+references and expanded random/coreset controls), calibrates image and pixel
+thresholds separately on source normals, and exports full metrics plus a sampled
+offline HTML/resource ZIP. No new Flow/Text training is performed. See
+[comparison design and one-command run](docs/patchcore_hr_comparison.md).
+
 ## LD dataset: older CLIP+DINO / MARA frozen-model test
 
 `run_test_ld.sh` evaluates the prepared LD dataset with an existing CLIP+DINO
