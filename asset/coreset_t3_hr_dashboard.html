@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coreset T3 高分辨率基线</title>
+<style>
+  :root { color-scheme: light; font-family: system-ui, "Microsoft YaHei", sans-serif; color: #183047; background: #edf3f8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  header { background: #142b45; color: #fff; padding: 32px max(20px, calc((100vw - 1280px)/2)); border-bottom: 4px solid #27a99b; }
+  h1 { margin: 0 0 8px; font-size: clamp(23px, 4vw, 34px); }
+  h2 { margin: 0 0 12px; font-size: 20px; }
+  p { line-height: 1.65; }
+  main { max-width: 1320px; margin: auto; padding: 20px; }
+  section { background: white; border: 1px solid #dbe5ef; border-radius: 10px; padding: 20px; margin-bottom: 18px; }
+  .help { color: #4b6279; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 12px 0; }
+  select, button { background: #fff; color: #183047; font: inherit; border: 1px solid #b8cbdc; border-radius: 6px; padding: 7px 10px; }
+  select:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #089b8c; outline-offset: 2px; }
+  a { color: #076e74; }
+  button:not(:disabled) { cursor: pointer; }
+  .table { overflow: auto; }
+  table { width: 100%; border-collapse: collapse; white-space: nowrap; font-size: 14px; }
+  th, td { text-align: right; padding: 10px; border-bottom: 1px solid #e2eaf1; }
+  th { background: #eaf3fa; }
+  th:first-child, td:first-child { text-align: left; }
+  .cases { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 14px; }
+  .case { text-align: left; width: 100%; padding: 0; overflow: hidden; }
+  .case img { height: 165px; width: 100%; object-fit: contain; background: #e9eef3; display: block; }
+  .case span { display: block; padding: 8px; overflow-wrap: anywhere; }
+  .bad { color: #b13540; font-weight: 700; }
+  dialog { width: min(1100px, 96vw); max-height: 90vh; padding: 20px; border: 1px solid #acc1d4; border-radius: 10px; color: inherit; }
+  dialog::backdrop { background: #142b45c8; }
+  .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 14px; }
+  figure { margin: 0; background: #edf3f8; border-radius: 8px; padding: 8px; }
+  figure img { width: 100%; height: 230px; object-fit: contain; }
+  figcaption { margin: 4px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Coreset T3 高分辨率基线</h1>
+  <div id="coverage"></div>
+</header>
+<main>
+  <section>
+    <div class="toolbar">
+      <label>数据集 <select id="dataset"></select></label>
+      <a id="otherPage" href="gallery.html">打开普通热图页</a>
+      <a href="summary.csv">全量数据集指标</a>
+      <a href="per_category.csv">全量类别指标</a>
+      <a href="per_image.csv">全量逐图结果</a>
+    </div>
+    <p id="calibration" class="help"></p>
+    <p class="help">图像判定使用最终热图最大值。图像阈值与像素阈值分别取自 VisA 正常 CAL。图像误报率分母为正常图数。LD 使用框级代理标注，空像素标注保留原图像标签，单标签类别的图像 AUROC 显示为 N/A。</p>
+  </section>
+  <section id="metrics">
+    <h2>数据集与类别指标</h2>
+    <p class="help">指标覆盖全量测试图。AUROC、AP、AUPRO、Dice 按有效类别宏平均，FP/FN 与图像误报、召回按全量计数汇总。</p>
+    <div class="table"><table>
+      <thead><tr><th>类别</th><th>测试图</th><th>正常参考</th><th>FP / FN</th><th>图像 FPR</th><th>图像召回</th><th>I-AUROC</th><th>I-AP</th><th>P-AUROC</th><th>P-AP</th><th>AUPRO</th><th>Dice</th><th>背景 FPR</th><th>空标注</th></tr></thead>
+      <tbody id="metricsRows"></tbody>
+    </table></div>
+  </section>
+  <section>
+    <h2>抽样热图与好坏样本</h2>
+    <div class="toolbar">
+      <label>类别 <select id="category"></select></label>
+      <label>筛选 <select id="filter">
+        <option value="all">全部</option><option value="FP">误报 FP</option><option value="FN">漏报 FN</option>
+        <option value="good">表现好</option><option value="poor">定位差</option><option value="empty">异常空标注</option>
+      </select></label>
+      <span id="caseCount" class="help"></span>
+    </div>
+    <p class="help">图库按数据集、类别及正常／异常标签等距抽样。表现好包括 TN 或 Dice ≥ 0.7 的 TP，定位差指 Dice &lt; 0.3。热图按源像素阈值和源分数 IQR 着色。</p>
+    <div class="cases" id="cases"></div>
+    <div class="toolbar"><button id="previous">上一页</button><span id="page"></span><button id="next">下一页</button></div>
+  </section>
+</main>
+<dialog id="detail">
+  <div class="toolbar"><button id="close">关闭</button><strong id="detailTitle"></strong></div>
+  <p id="detailMetrics"></p>
+  <div class="panels" id="panels"></div>
+</dialog>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const data = JSON.parse(document.querySelector('#data').textContent);
+const gallery = __GALLERY__;
+const get = id => document.getElementById(id);
+const percent = value => value == null ? 'N/A' : `${(100 * value).toFixed(2)}%`;
+const fmt = value => Number(value).toPrecision(4);
+const make = (tag, text) => Object.assign(document.createElement(tag), {textContent: text});
+const dataset = get('dataset');
+const category = get('category');
+const filter = get('filter');
+const size = 24;
+let page = 0;
+for (const row of data.summary) dataset.add(new Option(row.dataset.toUpperCase(), row.dataset));
+const selected = location.hash.slice(1);
+if (data.summary.some(row => row.dataset === selected)) dataset.value = selected;
+get('metrics').hidden = gallery;
+get('coverage').textContent = `全量 ${data.total} 张 · 展示 ${data.cases.length} 张 · 32 张正常图目标 · 固定 T3 · 整图＋4个局部`;
+const cal = data.thresholds;
+get('calibration').textContent = `VisA 正常 CAL ${cal.normal_images} 张。图像阈值 ${fmt(cal.image)}，像素阈值 ${fmt(cal.pixel)}，均用严格大于判定。源端图像 FPR 目标 ${percent(data.config.image_fpr)}，实测 ${percent(cal.observed_cal_image_fpr)}。Softmax 温度 ${data.config.temperature}。`;
+
+function changeDataset() {
+  category.replaceChildren(new Option('全部类别', 'all'));
+  for (const row of data.categories.filter(row => row.dataset === dataset.value)) {
+    category.add(new Option(row.category, row.category));
+  }
+  get('otherPage').href = (gallery ? 'index.html' : 'gallery.html') + '#' + dataset.value;
+  get('otherPage').textContent = gallery ? '打开全量指标报告' : '打开普通热图页';
+  const summary = data.summary.find(row => row.dataset === dataset.value);
+  const rows = [summary, ...data.categories.filter(row => row.dataset === dataset.value)];
+  get('metricsRows').replaceChildren(...rows.map(row => {
+    const tr = make('tr', '');
+    const cells = [row.category || '数据集汇总', row.images, row.normal_references == null ? '见类别' : `${row.normal_references}/32`,
+      `${row.FP} / ${row.FN}`, percent(row.image_FPR), percent(row.image_recall), percent(row.I_AUROC), percent(row.I_AP),
+      percent(row.P_AUROC), percent(row.P_AP), percent(row.PRO_exact), percent(row.mean_dice),
+      percent(row.background_FPR_source_threshold), row.empty_masks];
+    tr.append(...cells.map(value => make('td', value)));
+    return tr;
+  }));
+  reset();
+}
+
+function matches(row) {
+  if (row.dataset !== dataset.value || (category.value !== 'all' && row.category !== category.value)) return false;
+  if (filter.value === 'good') return row.outcome === 'TN' || (row.outcome === 'TP' && row.dice >= .7);
+  if (filter.value === 'poor') return row.dice != null && row.dice < .3;
+  if (filter.value === 'empty') return row.empty_anomaly_mask;
+  return filter.value === 'all' || filter.value === row.outcome;
+}
+
+function openCase(row) {
+  get('detailTitle').textContent = `${row.category} · ${row.filename} · ${row.outcome}`;
+  const annotation = row.annotation_kind === 'bounding_box' ? ' · 框级代理 GT' : '';
+  const empty = row.empty_anomaly_mask ? ' · 异常空像素标注' : '';
+  get('detailMetrics').textContent = `图像最大分数 ${fmt(row.score)} · Dice ${percent(row.dice)} · IoU ${percent(row.iou)} · 像素召回 ${percent(row.recall)} · 背景 FPR ${percent(row.background_fpr)}${annotation}${empty}`;
+  const views = [['原图', 'original'], ['GT', 'gt'], ['T3 热图', 'heatmap'], ['热图叠加', 'overlay'], ['定位误差（绿 TP、红 FP、蓝 FN）', 'errors']];
+  get('panels').replaceChildren(...views.map(([title, key]) => {
+    const figure = make('figure', '');
+    const image = Object.assign(make('img', ''), {src: row.files[key], alt: title});
+    figure.append(image, make('figcaption', title));
+    return figure;
+  }));
+  get('detail').showModal();
+}
+
+function render() {
+  const rows = data.cases.filter(matches);
+  get('caseCount').textContent = `${rows.length} 张抽样图`;
+  get('page').textContent = `${page + 1} / ${Math.max(1, Math.ceil(rows.length / size))}`;
+  get('previous').disabled = page === 0;
+  get('next').disabled = (page + 1) * size >= rows.length;
+  get('cases').replaceChildren(...rows.slice(page * size, (page + 1) * size).map(row => {
+    const button = Object.assign(make('button', ''), {className: 'case', onclick: () => openCase(row)});
+    const image = Object.assign(make('img', ''), {src: row.files.overlay, alt: `${row.category} 热图`, loading: 'lazy'});
+    const label = make('span', `${row.outcome} · ${row.category} · ${row.filename} · Dice ${percent(row.dice)}`);
+    if (['FP', 'FN'].includes(row.outcome)) label.className = 'bad';
+    button.append(image, label);
+    return button;
+  }));
+  if (!rows.length) get('cases').append(make('p', '当前筛选无抽样样本。'));
+}
+
+function reset() { page = 0; render(); }
+dataset.onchange = changeDataset;
+category.onchange = filter.onchange = reset;
+get('previous').onclick = () => { page--; render(); };
+get('next').onclick = () => { page++; render(); };
+get('close').onclick = () => get('detail').close();
+changeDataset();
+</script>
+</body>
+</html>
