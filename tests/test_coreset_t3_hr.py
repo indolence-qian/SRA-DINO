@@ -13,7 +13,9 @@ import torch
 from torch.nn.functional import normalize
 
 from build_coreset_t3_hr_report import build_report
+from build_coreset_t3_matching_report import at_fpr, build_report as build_matching_report
 import coreset_t3_hr_experiment as experiment
+import coreset_t3_matching_ablation as matching
 import render_four_dataset_heatmaps as heat
 from test_residual_text import FakeExtractor
 from tools.coreset_t3_hr import normal_residual
@@ -22,6 +24,20 @@ from tools.text_ablation import MODES, TextMatcher
 
 
 class CoresetT3Tests(unittest.TestCase):
+    def test_nearest_residual_uses_signed_vector_of_highest_cosine_patch(self):
+        query = torch.tensor([[4., 3.], [-1., 0.], [0., 0.]])
+        bank = torch.tensor([[4., 0.], [0., 7.], [-3., 0.]])
+        expected = normalize(query) - normalize(bank)[[0, 2, 0]]
+        for chunk in (1, 2, 8):
+            torch.testing.assert_close(matching.nearest_residual(query, bank, chunk), expected)
+
+    def test_matched_fpr_uses_strict_comparison_and_preserves_ties(self):
+        rows = [dict(label=label, soft=dict(score=score)) for label, score in
+                [(False, .8), (False, .8), (False, .3), (False, .1), (True, .9), (True, .8)]]
+        point = at_fpr(rows, "soft", .25)
+        self.assertEqual((point["matched_fp_budget"], point["matched_fp"], point["matched_recall"]), (1, 0, .5))
+        self.assertIsNone(at_fpr(rows[4:], "soft", .05)["matched_recall"])
+
     def test_cosine_softmax_retains_signed_vector_and_uses_whole_bank(self):
         query = torch.tensor([[3., 1.], [0., -5.], [0., 0.]])
         bank = torch.tensor([[1., 0.], [0., 2.], [-3., 0.], [1., -1.]])
@@ -132,10 +148,55 @@ class CoresetT3Tests(unittest.TestCase):
                 for path in case["files"].values():
                     self.assertEqual(hashlib.sha256((moved / path).read_bytes()).hexdigest(), files[path])
             self.assertEqual({path.name: heat.sha256(path) for path in parent.glob("*.json")}, parent_hashes)
+            self.check_nearest_comparison(base / "ablation", root, targets)
             damaged = experiment.score_path(root, "eval", targets[0])
             damaged.write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "Sealed array changed"):
                 experiment.seal(root, cfg, "eval")
+
+    def check_nearest_comparison(self, root, soft_root, targets):
+        original_sha = {p: heat.sha256(p) for p in soft_root.rglob("*") if p.is_file()}
+        with self.assertRaisesRegex(ValueError, "separate"):
+            matching.prepare(soft_root, soft_root, 2)
+        matching.prepare(root, soft_root, 2)
+        gt = Path(targets[0]["mask_path"])
+        hidden = gt.rename(gt.with_suffix(".hidden"))
+        device = torch.device("cpu")
+        with patch.object(experiment, "FrozenDinoExtractor", FakeExtractor):
+            matching.calibrate(root, device)
+            for shard in range(2):
+                matching.predict(root, "eval", shard, device)
+        with self.assertRaises(FileNotFoundError):
+            matching.evaluate(root, 0)
+        lock = matching.lock(root, "eval")
+        soft_lock = heat.read_json(experiment.seal_path(soft_root, "eval"))
+        self.assertEqual(lock["banks"], soft_lock["banks"])
+        self.assertEqual(lock["scores"].keys(), soft_lock["scores"].keys())
+        self.assertNotEqual(lock["scores"], soft_lock["scores"])
+        hidden.rename(gt)
+        with patch.object(experiment, "FrozenDinoExtractor", side_effect=AssertionError("cache miss")):
+            matching.calibrate(root, device)
+            for shard in range(2):
+                matching.predict(root, "eval", shard, device)
+                matching.evaluate(root, shard)
+        page = build_matching_report(root, .1)
+        payload = heat.read_json(page / "analysis.json")
+        self.assertEqual(payload["total"], len(targets))
+        self.assertEqual(len(payload["summary"]), 8)
+        self.assertEqual(payload["soft_lock_sha256"], original_sha[experiment.seal_path(soft_root, "eval")])
+        self.assertEqual(len(payload["cases"]), 7)
+        soft = [r for r in payload["summary"] if r["method"] == "soft"]
+        for row, old in zip(soft, heat.read_json(soft_root / "reports" / "summary.json")):
+            self.assertEqual({k: row[k] for k in old}, old)
+        with ZipFile(root / "coreset_t3_matching_report.zip") as zip_file:
+            ends = ("index.html", "gallery.html", "summary.csv", "paired.csv", "per_image.csv")
+            self.assertTrue(set(ends) <= set(zip_file.namelist()))
+            manifest = json.loads(zip_file.read("asset_manifest.json"))["files"]
+            for case in payload["cases"]:
+                for files in case["files"].values():
+                    for path in files.values():
+                        self.assertEqual(hashlib.sha256(zip_file.read(path)).hexdigest(), manifest[path])
+        self.assertEqual({p: heat.sha256(p) for p in soft_root.rglob("*") if p.is_file()}, original_sha)
 
 
 if __name__ == "__main__":

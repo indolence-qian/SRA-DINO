@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Softmax 与最近邻残差对照</title>
+<style>
+  :root { font: 16px/1.55 system-ui, "Microsoft YaHei", sans-serif; color: #203247; background: #edf3f7; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  header { padding: 26px max(18px, calc((100vw - 1240px)/2)); background: #142c44; color: white; border-bottom: 4px solid #4ab4aa; }
+  h1, h2, p { margin: 0 0 10px; }
+  h1 { font-size: clamp(24px, 5vw, 34px); }
+  h2 { font-size: 20px; }
+  main { max-width: 1280px; padding: 20px; margin: auto; }
+  section { padding: 18px; margin: 0 0 18px; border-radius: 10px; background: white; border: 1px solid #d8e3eb; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 10px; }
+  a { color: #0b6470; }
+  select, button { color: inherit; background: white; border: 1px solid #aec3d2; border-radius: 6px; font: inherit; padding: 6px 10px; }
+  button:not(:disabled) { cursor: pointer; }
+  .subtle { color: #466078; font-size: .925rem; }
+  .scroll { overflow: auto; }
+  table { border-collapse: collapse; width: 100%; white-space: nowrap; font-size: .9rem; }
+  th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid #dce6ed; }
+  th { background: #eaf2f8; }
+  th:first-child, td:first-child { text-align: left; }
+  .case-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(255px, 100%), 1fr)); margin-bottom: 14px; }
+  .case { text-align: left; width: 100%; overflow-wrap: anywhere; }
+  .pair { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
+  .pair img { width: 100%; height: 124px; object-fit: contain; background: #eef3f7; }
+  .bad { color: #a33244; font-weight: 650; }
+  dialog { width: min(1100px, 96vw); max-height: 92vh; border: 1px solid #aec3d2; border-radius: 10px; color: inherit; }
+  dialog::backdrop { background: #142c44bd; }
+  .panels { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); }
+  figure { background: #eef3f7; margin: 0; padding: 8px; border-radius: 6px; }
+  figure img { width: 100%; height: 210px; object-fit: contain; }
+</style>
+<header><h1>Softmax 与最近邻残差对照</h1><div id="coverage"></div></header>
+<main>
+  <section>
+    <div class="controls">
+      <label>数据集 <select id="dataset"></select></label>
+      <label>类别 <select id="category"></select></label>
+      <a id="otherPage" href="gallery.html">独立热图页</a>
+      <a href="summary.csv">数据集 CSV</a><a href="per_category.csv">类别 CSV</a>
+      <a href="per_image.csv">全量逐图 CSV</a><a href="paired.csv">FP/FN 转换 CSV</a>
+    </div>
+    <p id="thresholds" class="subtle"></p>
+    <p class="subtle">两组共用原正常库、冻结 T3 和五视图融合。图像取热图最大值，图像与像素判定均用严格大于各自源阈值。LD 为框派生 GT；空标注保留图像标签，单标签类别的图像 AUROC 为 N/A。</p>
+  </section>
+  <section id="metrics">
+    <h2>全量检测与定位</h2>
+    <p class="subtle">图像误报率和召回按图像计数，AUROC、AP、AUPRO、Dice 按类别宏平均。右端为目标正常图的事后同预算诊断，实际 FPR 受样本数和并列分数影响。</p>
+    <p id="paired"></p>
+    <div class="scroll"><table>
+      <thead><tr><th>方法</th><th>样本数</th><th>FP / FN</th><th>图像 FPR</th><th>召回</th><th>I-AUROC</th><th>P-AUROC</th><th>P-AP</th><th>AUPRO</th><th>Dice</th><th>像素召回</th><th>同预算 FPR</th><th>同预算召回</th></tr></thead>
+      <tbody id="summary"></tbody>
+    </table></div>
+    <h2 style="margin-top: 18px">类别结果</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>类别 / 方法</th><th>正常参考 / 库向量</th><th>正常 / 异常</th><th>FP / FN</th><th>图像 FPR</th><th>召回</th><th>I-AUROC</th><th>P-AP</th><th>AUPRO</th><th>Dice</th><th>空标注</th></tr></thead>
+      <tbody id="categoryRows"></tbody>
+    </table></div>
+  </section>
+  <section>
+    <h2>配对抽样热图</h2>
+    <div class="controls"><label>样本 <select id="filter">
+      <option value="all">全部</option><option value="FP">最近邻误报</option><option value="FN">最近邻漏报</option>
+      <option value="recovered">最近邻补检</option><option value="newFn">最近邻新增漏报</option>
+      <option value="good">最近邻表现好</option><option value="poor">最近邻定位差</option><option value="empty">异常空标注</option>
+    </select></label><span id="count" class="subtle"></span></div>
+    <p class="subtle">按数据集、类别、正常／异常标签等距抽样。左侧 Softmax，右侧最近邻。热图按各自源端分数着色，定位误差使用各自像素阈值。</p>
+    <div id="gallery" class="case-grid"></div>
+    <div class="controls"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div>
+  </section>
+</main>
+<dialog id="detail">
+  <div class="controls"><button id="close">关闭</button><strong id="detailTitle"></strong></div>
+  <p id="detailMetrics"></p>
+  <div id="panels" class="panels"></div>
+</dialog>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const galleryOnly = __GALLERY_ONLY__;
+const get = id => document.getElementById(id);
+const data = JSON.parse(get('data').textContent);
+const titles = {soft: 'Softmax 残差', nearest: '最近邻残差'};
+const methods = Object.keys(titles);
+const dataset = get('dataset');
+const category = get('category');
+const filter = get('filter');
+let page = 0;
+const pageSize = 24;
+const pct = n => n == null ? 'N/A' : (100*n).toFixed(2)+'%';
+const fmt = n => Number(n).toPrecision(4);
+const el = (tag, text = '') => Object.assign(document.createElement(tag), {textContent: text});
+const img = (path, alt) => Object.assign(el('img'), {src: path, alt, loading: 'lazy'});
+const tr = cells => { const row = el('tr'); row.append(...cells.map(x => el('td', x))); return row; };
+
+for (const value of new Set(data.summary.map(row => row.dataset))) dataset.add(new Option(value.toUpperCase(), value));
+if ([...dataset.options].some(o => o.value === location.hash.slice(1))) dataset.value = location.hash.slice(1);
+get('metrics').hidden = galleryOnly;
+get('coverage').textContent = `全量 ${data.total} 张 · 热图 ${data.cases.length} 张 · Softmax 温度 ${data.temperature} · 局部融合权重 ${data.high_weight}`;
+get('thresholds').textContent = `VisA 正常校准 ${data.thresholds.soft.normal_images} 张 · 图像 FPR 目标 ${pct(data.image_fpr)} · 像素 FPR 目标 ${pct(data.pixel_fpr)} · ` +
+  methods.map(m => `${titles[m]}的图像／像素阈值 ${fmt(data.thresholds[m].image)} / ${fmt(data.thresholds[m].pixel)}`).join(' · ');
+
+function renderMetrics() {
+  if (galleryOnly) return;
+  get('summary').replaceChildren(...data.summary.filter(r => r.dataset === dataset.value).map(r => tr([
+    titles[r.method], r.images, `${r.FP} / ${r.FN}`, pct(r.image_FPR), pct(r.image_recall), pct(r.I_AUROC), pct(r.P_AUROC),
+    pct(r.P_AP), pct(r.PRO_exact), pct(r.mean_dice), pct(r.pixel_recall_source_threshold), pct(r.matched_fpr), pct(r.matched_recall)
+  ])));
+  get('categoryRows').replaceChildren(...data.categories.filter(inCategory).map(r => tr([
+    `${r.category} / ${titles[r.method]}`, `${r.normal_references} / ${r.bank_vectors}`, `${r.normal_images} / ${r.abnormal_images}`,
+    `${r.FP} / ${r.FN}`, pct(r.image_FPR), pct(r.image_recall), pct(r.I_AUROC), pct(r.P_AP), pct(r.PRO_exact), pct(r.mean_dice), r.empty_masks
+  ])));
+  const p = data.paired.find(r => r.dataset === dataset.value);
+  get('paired').textContent = `最近邻相对 Softmax 补检 ${p.recovered_FN} 张，新增漏报 ${p.new_FN} 张，消除误报 ${p.resolved_FP} 张，新增误报 ${p.new_FP} 张。`;
+}
+
+function inCategory(r) {
+  return r.dataset === dataset.value && (category.value === '' || r.category === category.value);
+}
+
+function matches(r) {
+  if (!inCategory(r)) return false;
+  const n = r.nearest;
+  switch (filter.value) {
+    case 'recovered': return r.soft.outcome === 'FN' && n.outcome === 'TP';
+    case 'newFn': return r.soft.outcome === 'TP' && n.outcome === 'FN';
+    case 'good': return n.outcome === 'TN' || (n.outcome === 'TP' && n.dice >= .7);
+    case 'poor': return n.dice != null && n.dice < .3;
+    case 'empty': return n.empty_anomaly_mask;
+    default: return filter.value === 'all' || n.outcome === filter.value;
+  }
+}
+
+function detail(r) {
+  const annotation = r.annotation_kind === 'bounding_box' ? ' · 框派生 GT' : '';
+  const empty = r.nearest.empty_anomaly_mask ? ' · 异常空标注' : '';
+  get('detailTitle').textContent = `${r.category} · ${r.filename}${annotation}${empty}`;
+  get('detailMetrics').textContent = methods.map(m => `${titles[m]} ${r[m].outcome}，图像分数 ${fmt(r[m].score)}，Dice ${pct(r[m].dice)}，IoU ${pct(r[m].iou)}`).join(' · ');
+  const frames = [['原图', r.files.soft.original], ['GT', r.files.soft.gt]];
+  for (const m of methods) frames.push([`${titles[m]}热图`, r.files[m].heatmap], [`${titles[m]}叠加`, r.files[m].overlay],
+    [`${titles[m]}的定位误差（绿 TP、红 FP、蓝 FN）`, r.files[m].errors]);
+  get('panels').replaceChildren(...frames.map(([title, file]) => {
+    const f = el('figure'); f.append(img(file, title), el('figcaption', title)); return f;
+  }));
+  get('detail').showModal();
+}
+
+function renderGallery() {
+  const rows = data.cases.filter(matches);
+  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+  get('count').textContent = `${rows.length} 张抽样图片`;
+  get('page').textContent = `${page + 1} / ${pages}`;
+  get('prev').disabled = page === 0;
+  get('next').disabled = page + 1 >= pages;
+  const cards = rows.slice(page*pageSize, (page+1)*pageSize).map(r => {
+    const card = Object.assign(el('button'), {className: 'case', onclick: () => detail(r)});
+    const pair = Object.assign(el('div'), {className: 'pair'});
+    pair.append(...methods.map(m => img(r.files[m].overlay, titles[m])));
+    const outcome = el('div', `${r.soft.outcome} → ${r.nearest.outcome} · Dice ${pct(r.soft.dice)} → ${pct(r.nearest.dice)}`);
+    if (['FP','FN'].includes(r.nearest.outcome)) outcome.className = 'bad';
+    card.append(pair, el('div', `${r.category} · ${r.filename}`), outcome);
+    return card;
+  });
+  get('gallery').replaceChildren(...(cards.length ? cards : [el('p', '当前筛选下没有抽样图片。')]));
+}
+
+function reset() { page = 0; renderMetrics(); renderGallery(); }
+function changeDataset() {
+  const categories = new Set(data.categories.filter(r => r.dataset === dataset.value).map(r => r.category));
+  category.replaceChildren(new Option('全部类别', ''), ...[...categories].map(value => new Option(value,value)));
+  get('otherPage').href = (galleryOnly ? 'index.html' : 'gallery.html') + '#' + dataset.value;
+  get('otherPage').textContent = galleryOnly ? '打开指标报告' : '独立热图页';
+  reset();
+}
+dataset.onchange = changeDataset;
+category.onchange = reset;
+filter.onchange = reset;
+get('prev').onclick = () => { page--; renderGallery(); };
+get('next').onclick = () => { page++; renderGallery(); };
+get('close').onclick = () => get('detail').close();
+changeDataset();
+</script>
+</html>
