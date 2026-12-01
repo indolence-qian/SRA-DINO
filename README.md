@@ -60,6 +60,13 @@ To export full-color heatmaps and overlays from existing locked predictions,
 run `bash run_render_four_dataset_heatmaps.sh`. It uses CPU/Pillow/NumPy and
 provides a downloadable gallery without retraining; see [heatmap export](docs/four_dataset_heatmaps.md).
 
+## Full normal memory + dual residuals, without Flow
+
+`run_full_memory_residual.sh` indexes all eligible normal TRAIN patches by category, layer and view scale.
+It keeps the raw nearest-neighbor distance, trains a fresh T3 projection head on the new VisA residuals,
+and evaluates four matched readouts on MVTec, BTAD, MPDD and LD. It writes full metrics and a stratified
+offline comparison gallery with its resource ZIP. See [the full-memory protocol and command](docs/full_memory_residual.md).
+
 ## HR normal-memory comparison
 
 For the **same-DINO five-view HR comparison of the original four normal

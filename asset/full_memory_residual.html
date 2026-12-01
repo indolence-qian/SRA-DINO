@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>全量正常库残差检测</title>
+<style>
+:root { color:#182e45; background:#eff3f7; font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif; }
+* { box-sizing:border-box; }
+body { margin:0; }
+header { background:#17324a; color:white; padding:24px max(20px, calc((100vw - 1340px)/2)); }
+h1,h2,h3,p { margin:0; } h1 { font-size:28px; } h2 { font-size:19px; margin-bottom:8px; }
+header p { color:#d2e3ed; } main { max-width:1380px; margin:auto; padding:20px; }
+section { background:white; border:1px solid #d1dce7; border-radius:10px; padding:18px; margin-bottom:16px; }
+.toolbar { display:flex; flex-wrap:wrap; align-items:end; gap:14px; }
+label { color:#4b6076; font-size:13px; } select,button { font:inherit; color:#182e45; border:1px solid #b9cbd8; padding:6px 9px; border-radius:5px; background:white; }
+label select { display:block; } button { cursor:pointer; } a { color:#086d8e; }
+.scroll { overflow:auto; } table { border-collapse:collapse; width:100%; white-space:nowrap; }
+th,td { padding:8px 11px; text-align:right; border-bottom:1px solid #e2e9f0; } th { background:#eaf0f6; }
+th:first-child,td:first-child { text-align:left; } .muted { color:#4b6076; font-size:13px; }
+.links { display:flex; gap:16px; flex-wrap:wrap; margin-top:8px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(235px,1fr)); gap:12px; margin:12px 0; }
+.case { text-align:left; padding:10px; overflow:hidden; } .case img { width:100%; height:170px; object-fit:contain; display:block; background:#e9eef5; }
+dialog { width:min(1100px,96vw); max-height:92vh; border:1px solid #b9cbd8; border-radius:10px; color:#182e45; }
+dialog::backdrop { background:#0a233bbd; } .detail-bar { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+figure { margin:0; } figure img { width:100%; background:#e9eef5; height:195px; object-fit:contain; }
+figcaption { font-size:13px; } .status { margin-top:8px; }
+</style>
+</head>
+<body>
+<header><h1>全量正常库残差检测</h1><p id="meta"></p></header>
+<main>
+<section>
+  <div class="toolbar">
+    <label>数据集<select id="dataset"></select></label>
+    <label>类别<select id="category"></select></label>
+    <label>左侧方法<select id="left"></select></label>
+    <label>右侧方法<select id="right"></select></label>
+    <label>样本筛选<select id="quality"><option value="all">全部</option><option value="FP">右侧误报</option><option value="FN">右侧漏报</option><option value="good">右侧表现好</option><option value="poor">右侧定位差</option><option value="fixed">右侧修复漏报</option><option value="empty">异常空标注</option></select></label>
+  </div>
+  <div class="links"><a href="index.html">指标与对照</a><a href="gallery.html">独立图库</a><a href="summary.csv">数据集 CSV</a><a href="per_category.csv">类别 CSV</a><a href="per_image.csv">全量逐图 CSV</a></div>
+</section>
+<section id="tables"><h2>全量测试指标</h2>
+  <p class="muted">AUROC、AP、AUPRO、Dice 按有效类别宏平均。图像 FPR 与召回按图像数汇总。单标签类别的图像 AUROC 记 N/A。LD 使用框派生标注。异常图像空 mask 保留图像标签。</p>
+  <p class="muted status" id="calibration"></p>
+  <div class="scroll"><table><thead id="head"></thead><tbody id="datasetRows"></tbody></table></div>
+  <h2 style="margin-top:15px">类别明细</h2>
+  <div class="scroll"><table><thead id="categoryHead"></thead><tbody id="categoryRows"></tbody></table></div>
+</section>
+<section><h2>配对热图与误差分析</h2><p id="galleryCount" class="muted"></p><div class="grid" id="grid"></div>
+  <div class="toolbar"><button id="prev">上一页</button><button id="next">下一页</button><span id="page" class="muted"></span></div>
+</section>
+</main>
+<dialog id="detail"><div class="detail-bar"><h2 id="detailTitle"></h2><button id="close">关闭</button></div><p id="detailMetrics" class="muted"></p><div class="grid" id="images"></div></dialog>
+<script id="payload" type="application/json">__DATA__</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("payload").textContent);
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pct = v => v == null ? "N/A" : `${(100*v).toFixed(2)}%`;
+const opt = (v,t) => `<option value="${esc(v)}">${esc(t)}</option>`;
+const methodOptions = Object.entries(data.methods).map(([k,v]) => opt(k,v)).join("");
+$("dataset").innerHTML = [...new Set(data.summary.map(r => r.dataset))].map(d => opt(d,d.toUpperCase())).join("");
+for (const id of ["left","right"]) $(id).innerHTML = methodOptions;
+$("left").value = "full_hr";
+$("right").value = "dual_hr";
+$("tables").hidden = __GALLERY_ONLY__;
+$("meta").textContent = `全量评价 ${data.images} 张 · 图库 ${data.cases.length} 张 · T3 第 ${data.epoch} 轮，文本权重 ${data.text_strength} · 源域推荐权重 ${data.source_recommended_strength}`;
+$("calibration").textContent = `各组图像／像素阈值独立使用 ${data.thresholds.full_hr.normal_images} 张源端正常校准图计算。目标分别为源图像 FPR ${pct(data.image_fpr)} 与像素 FPR ${pct(data.pixel_fpr)}，预测分数严格大于阈值才记为异常。`;
+const headers = ["图片","图像 AUROC","像素 AUROC","像素 AP","AUPRO","Dice","图像误报率","图像召回","FP / FN","小缺陷命中"];
+for (const [id,start] of [["head","方法"],["categoryHead","类别／方法"]]) $(id).innerHTML = `<tr>${[start,...headers].map(h => `<th>${h}</th>`).join("")}</tr>`;
+let page = 0;
+function setCategories(){
+  const categories = [...new Set(data.categories.filter(r => r.dataset === $("dataset").value).map(r => r.category))];
+  $("category").innerHTML = opt("all","全部类别") + categories.map(c => opt(c,c)).join("");
+}
+function metricRow(r, isCategory){
+  const name = `${isCategory ? `${r.category}／` : ""}${data.methods[r.method]}`;
+  const cells = [name,r.images,pct(r.I_AUROC),pct(r.P_AUROC),pct(r.P_AP),pct(r.PRO_exact),pct(r.mean_dice),pct(r.image_FPR),pct(r.image_recall),`${r.FP} / ${r.FN}`,`${r.small_hits_source_threshold} / ${r.small_components}`];
+  return `<tr>${cells.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`;
+}
+function visible(r){
+  const a = r.metrics[$("left").value], b = r.metrics[$("right").value];
+  switch ($("quality").value){
+    case "FP": case "FN": return b.outcome === $("quality").value;
+    case "good": return b.outcome === "TN" || (b.outcome === "TP" && b.dice >= .7);
+    case "poor": return b.dice != null && b.dice < .3;
+    case "fixed": return a.outcome === "FN" && b.outcome === "TP";
+    case "empty": return b.empty_anomaly_mask;
+    default: return true;
+  }
+}
+function render(){
+  const dataset = $("dataset").value, category = $("category").value, left = $("left").value, right = $("right").value;
+  $("datasetRows").innerHTML = data.summary.filter(r => r.dataset === dataset).map(r => metricRow(r,false)).join("");
+  $("categoryRows").innerHTML = data.categories.filter(r => r.dataset === dataset && (category === "all" || r.category === category)).map(r => metricRow(r,true)).join("");
+  const cases = data.cases.filter(r => r.dataset === dataset && (category === "all" || r.category === category) && visible(r));
+  const pages = Math.max(1,Math.ceil(cases.length/24));
+  page = Math.max(0,Math.min(page,pages-1));
+  $("galleryCount").textContent = `${dataset.toUpperCase()} · 当前筛选 ${cases.length} 张 · 按数据集、类别、图像标签和文件名分层抽样 ${pct(data.sampling.fraction)}。全量指标见表格。`;
+  $("grid").innerHTML = "";
+  for (const r of cases.slice(page*24,(page+1)*24)) {
+    const button = document.createElement("button");
+    button.className = "case";
+    button.innerHTML = `<img loading="lazy" src="${esc(r.files[right].overlay)}" alt="热图"><strong>${esc(r.category)} · ${esc(r.filename)}</strong><br>${r.metrics[left].outcome} → ${r.metrics[right].outcome} · Dice ${pct(r.metrics[right].dice)}`;
+    button.onclick = () => show(r,left,right);
+    $("grid").append(button);
+  }
+  if (!cases.length) $("grid").textContent = "当前数据集没有匹配的抽样样本。";
+  $("prev").disabled = page === 0; $("next").disabled = page+1 >= pages;
+  $("page").textContent = `第 ${page+1} / ${pages} 页`;
+}
+function show(r,left,right){
+  const a = r.metrics[left], b = r.metrics[right];
+  $("detailTitle").textContent = `${r.dataset.toUpperCase()} / ${r.category} / ${r.filename}`;
+  $("detailMetrics").textContent = `${a.outcome} → ${b.outcome} · Dice ${pct(a.dice)} → ${pct(b.dice)} · 背景误报 ${pct(a.background_fpr)} → ${pct(b.background_fpr)}${r.annotation_kind === "bounding_box" ? " · GT 为框派生标注" : ""}${b.empty_anomaly_mask ? " · 异常图像像素标注为空" : ""}。像素图绿色为命中，红色为误报，蓝色为漏检。热图颜色依据各组源端校准分数。`;
+  const images = [["原图",r.files.four_hr.original],["GT",r.files.four_hr.gt]];
+  for (const m of [left,right]) for (const [k,t] of [["heatmap","热图"],["overlay","叠加"],["errors","像素误差"]]) images.push([`${data.methods[m]} · ${t}`,r.files[m][k]]);
+  $("images").innerHTML = images.map(([name,url]) => `<figure><img alt="${esc(name)}" src="${esc(url)}"><figcaption>${esc(name)}</figcaption></figure>`).join("");
+  $("detail").showModal();
+}
+$("dataset").onchange = () => { setCategories(); page = 0; render(); };
+for (const key of ["category","left","right","quality"]) $(key).onchange = () => { page = 0; render(); };
+$("prev").onclick = () => { page--; render(); };
+$("next").onclick = () => { page++; render(); };
+$("close").onclick = () => $("detail").close();
+setCategories(); render();
+</script>
+</body></html>
