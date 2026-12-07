@@ -67,6 +67,10 @@ It keeps the raw nearest-neighbor distance, trains a fresh T3 projection head on
 and evaluates four matched readouts on MVTec, BTAD, MPDD and LD. It writes full metrics and a stratified
 offline comparison gallery with its resource ZIP. See [the full-memory protocol and command](docs/full_memory_residual.md).
 
+For the smaller **32-normal-image Coreset + freshly trained T3** baseline, run
+`bash run_coreset32_residual.sh`. It uses exact nearest-neighbor residuals and a new work directory;
+see [the Coreset32 protocol and command](docs/coreset32_residual_fresh_t3.md).
+
 ## HR normal-memory comparison
 
 For the **same-DINO five-view HR comparison of the original four normal

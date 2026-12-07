@@ -1,6 +1,7 @@
 """Package full-cohort results and an offline, stratified paired gallery."""
 
 from argparse import Namespace
+from html import escape
 import json
 from pathlib import Path
 
@@ -12,7 +13,8 @@ import render_four_dataset_heatmaps as heat
 from tools.text_ablation import evaluation_truth
 
 
-def build_report(root, fraction):
+def build_report(root, fraction, *, report_title=None, archive_name="full_memory_residual_report.zip",
+                 fresh_four_title="新选 4 张参考 · 最近邻距离 · 五视图", report_experiment=None):
     cfg, decision, lock, groups, lock_sha = experiment.evaluation_context(root)
     rows = [row for group in groups.values() for row in group]
     _, sample, sampling = heat.select_samples(rows, Namespace(datasets=",".join(heat.TARGETS), categories="",
@@ -64,10 +66,14 @@ def build_report(root, fraction):
                 image_fpr=cfg["image_fpr"], pixel_fpr=cfg["pixel_fpr"], prediction_lock_sha256=lock_sha,
                 historical_four=cfg["cohort"] is not None)
     if not data["historical_four"]:
-        data["methods"] = dict(experiment.METHODS, four_hr="新选 4 张参考 · 最近邻距离 · 五视图")
+        data["methods"] = dict(experiment.METHODS, four_hr=fresh_four_title)
+    if report_experiment is not None:
+        data["experiment"] = report_experiment
     heat.write_json(output / "analysis.json", data)
     heat.write_json(output / "sampling.json", sampling)
     template = (experiment.REPO / "asset/full_memory_residual.html").read_text(encoding="utf-8")
+    if report_title is not None:
+        template = template.replace("全量正常库残差检测", escape(report_title))
     encoded = json.dumps(data, ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")
     for filename, gallery_only in (("index.html", "false"), ("gallery.html", "true")):
         page = template.replace("__GALLERY_ONLY__", gallery_only).replace("__DATA__", encoded)
@@ -75,7 +81,7 @@ def build_report(root, fraction):
     write_entry(output / "HTML_ANALYSIS.html", "index.html")
     assets.update(output / name for name in ("index.html", "gallery.html", "HTML_ANALYSIS.html", "summary.csv",
                                              "per_category.csv", "per_image.csv", "analysis.json", "sampling.json"))
-    archive = heat.pack_assets(output, "full_memory_residual_report.zip", assets)
+    archive = heat.pack_assets(output, archive_name, assets)
     write_entry(root / "reports" / "HTML_ANALYSIS.html", f"{sample_name}/index.html")
     print(f"Full metrics: {len(rows)} images. Sampled gallery: {len(cases)} images.\nHTML: {output/'index.html'}\nZIP: {archive}", flush=True)
     return output
