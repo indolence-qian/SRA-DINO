@@ -208,6 +208,36 @@ class WorkflowTests(unittest.TestCase):
             self.assertNotIn('fetch(', text)
             self.assertNotIn('__PATCHCORE_HR_DATA__', text)
         self.assertEqual(before, {path: heat.sha256(path) for path in before})
+        # LD-specific report renders every paired image and is read-only on both runs.
+        import build_ld_distance_vs_residual as ld_report
+        expected_ld = sum(r['dataset'] == 'ld' for r in targets)
+        memory_before = {p: heat.sha256(p) for p in self.root.rglob('*') if p.is_file()}
+        paired = ld_report.build(self.root, self.fixture.root, self.root.parent / 'LD full', expected=expected_ld)
+        audit = heat.read_json(paired / 'analysis.json')
+        self.assertEqual(audit['images'], expected_ld)
+        self.assertEqual(audit['native_verified'], expected_ld)
+        self.assertTrue(all(p['I_AUROC'] is None for p in audit['summary']))
+        self.assertEqual(len(audit['cases']), expected_ld)
+        with zipfile.ZipFile(paired / ld_report.ARCHIVE) as archive, tempfile.TemporaryDirectory() as temp:
+            moved = Path(temp) / 'relocated LD report'
+            archive.extractall(moved)
+            assets = heat.read_json(moved / 'asset_manifest.json')['files']
+            self.assertEqual(set(archive.namelist()), {*assets, 'asset_manifest.json'})
+            self.assertIn('index.html', assets)
+            for case in audit['cases']:
+                names = [case['files'][k] for k in ('original', 'gt')]
+                names.extend(n for method in ld_report.METHODS for n in case['files'][method].values())
+                self.assertEqual(len(names), 8)
+                for name in names:
+                    self.assertEqual(heat.sha256(moved / name), assets[name])
+            index = (moved / 'index.html').read_text(encoding='utf-8')
+            self.assertNotIn('__DATA__', index)
+            self.assertNotIn('fetch(', index)
+        fallback = ld_report.build(self.root, self.root.parent / 'original-unavailable',
+                                   self.root.parent / 'LD sealed copy', expected=expected_ld)
+        self.assertEqual(heat.read_json(fallback / 'analysis.json')['native_verified'], 0)
+        self.assertEqual(before, {path: heat.sha256(path) for path in before})
+        self.assertEqual(memory_before, {path: heat.sha256(path) for path in memory_before})
         # Locks must reject modified maps even if all GT is still available.
         path = self.root / 'predictions' / (targets[0]['id']+'.npz')
         with path.open('ab') as stream:
