@@ -11,7 +11,7 @@
 
 ```bash
 cd /mnt/qfg/Tate_qfg/SRA-DINO
-git pull --ff-only https://github.com/indolence-qian/SRA-DINO.git main
+git pull --ff-only origin main
 conda activate qfg_addino
 LD_REPORT_LOG="$(mktemp /tmp/sra-ld-compare.XXXXXX)"
 nohup env DISTANCE_WORK_DIR=./checkpoint/patchcore_hr_comparison_v1 \
