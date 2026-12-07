@@ -22,7 +22,10 @@ driver preflight "${cohort[@]}" "${preflight[@]}"
 mkdir -p -- "$WORK_DIR"
 exec 9>"$WORK_DIR/.run.lock"
 flock -n 9 || { echo 'Another process owns this WORK_DIR' >&2; exit 1; }
-exec > >(tee -a "$WORK_DIR/run.log") 2>&1
+# '-' leaves logging to the caller's redirection (e.g. a node-local nohup log).
+if [[ "${RUN_LOG_PATH:-}" != - ]]; then
+  exec > >(tee -a -- "${RUN_LOG_PATH:-$WORK_DIR/run.log}") 2>&1
+fi
 
 if [[ "$PIPELINE_MODE" == train ]]; then
   gpu_ids="${GPU_IDS:-0,1}"
@@ -63,9 +66,13 @@ if [[ "$PIPELINE_MODE" == train ]]; then
   trap 'exit 130' INT
   trap 'exit 143' TERM
   run_shards() {
-    local stage="$1" slot
+    local stage="$1" slot worker=full_memory_residual_experiment.py
+    if [[ "$device" == cuda* ]] && { [[ "${GPU_BANK_CACHE_GIB:-0}" != 0 ]] ||
+         [[ "${GPU_TARGET_GIB:-0}" != 0 ]] || [[ -n "${BANK_LOCAL_SCRATCH:-}" ]]; }; then
+      worker=full_memory_residual_cached.py
+    fi
     for slot in "${!gpus[@]}"; do
-      CUDA_VISIBLE_DEVICES="${gpus[$slot]}" "$TRAIN_PYTHON" full_memory_residual_experiment.py "$stage" \
+      CUDA_VISIBLE_DEVICES="${gpus[$slot]}" "$TRAIN_PYTHON" "$worker" "$stage" \
         --work-dir "$WORK_DIR" --shard "$slot" --device "$device" &
       pids[$slot]=$!
     done
