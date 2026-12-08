@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LD · Base、距离与残差对比</title>
+<style>
+:root{font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;color:#193149;background:#eef4f7}*{box-sizing:border-box}body{margin:0}
+header{background:#18394d;color:white;padding:25px max(16px,calc((100vw - 1240px)/2))}main{max-width:1280px;padding:16px;margin:auto}
+h1,h2,p{margin:0 0 10px}h1{font-size:clamp(22px,4vw,32px)}h2{font-size:19px}section{background:white;border:1px solid #d2e0e7;border-radius:8px;padding:16px;margin-bottom:15px}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}.muted{color:#4e6574;font-size:.92rem}a{color:#126666}select,button{font:inherit;color:inherit;background:white;border:1px solid #aac2ca;padding:7px;border-radius:5px}button:not(:disabled){cursor:pointer}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right;font-size:.9rem}th,td{padding:7px 10px;border-bottom:1px solid #dce8ed}th{background:#e8f3f4}td:first-child,th:first-child{text-align:left}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr));gap:10px}.card{text-align:left;overflow-wrap:anywhere}.pair,.panels{display:grid;grid-template-columns:1fr 1fr;gap:7px}.pair img{height:135px;width:100%;object-fit:contain;background:#edf3f6}
+dialog{width:min(1100px,96vw);max-height:94vh;border:1px solid #aac2ca;color:inherit}dialog::backdrop{background:#18394dc4}figure{margin:0;background:#edf3f6;padding:5px}figure img{width:100%;height:clamp(120px,26vh,250px);object-fit:contain}figcaption{font-size:13px}.path{overflow-wrap:anywhere}
+@media(max-width:480px){.panels{grid-template-columns:1fr}section{padding:10px}main{padding:8px}}
+</style>
+<header><h1>LD：历史 Base、最佳距离与最佳残差</h1><p id="coverage"></p></header>
+<main>
+<section>
+  <div class="bar"><label>数据集 <select id="dataset"></select></label><label>类别 <select id="category"></select></label>
+  <label>配对对比 <select id="comparison"><option value="memN_coreset">Base → 距离</option><option value="v1_visual">Base → 残差＋Flow</option></select></label></div>
+  <div class="bar"><a href="index.html">三组汇总</a><a href="base_vs_distance.html">Base 对距离</a><a href="base_vs_residual.html">Base 对残差</a><a href="gallery.html">独立图库</a><a href="summary.csv">汇总 CSV</a><a href="per_category.csv">逐类 CSV</a><a href="per_image.csv">全量逐图 CSV</a><a href="paired.csv">配对变化 CSV</a></div>
+  <p class="muted">Base 使用历史冻结权重及原有整图前向；距离和残差复用两组已锁定的 HR 预测，且允许目标正常参考。这是完整方案对比，不是单变量消融。两种历史方案的“最佳”称呼沿用之前选择，不在 LD 上重新选择。</p>
+  <p class="muted">三组使用同一批 VisA 正常 CAL 图，各自校准图像阈值与像素阈值，均严格用分数 &gt; 阈值。LD 标注为框派生 GT；图像标签独立于缩放 mask，单标签类别 I-AUROC 为 N/A。F1-max 仅作诊断。热图颜色是各组校准尺度下的显示值，不是概率，也不能单独用于判断缺陷原因。</p>
+  <p class="muted path" id="baseline"></p><p class="muted" id="thresholds"></p>
+</section>
+<section id="metrics"><h2>全量指标</h2><p class="muted">排序和定位指标按有效类别宏平均；图像 FPR、召回按全量图片统计。右端同预算召回使用 LD 正常标签，是事后诊断，不用于部署阈值。</p>
+  <p id="paired" aria-live="polite"></p><div class="scroll"><table><thead id="head"></thead><tbody id="summary"></tbody></table></div>
+  <h2 style="margin-top:15px">逐类别指标</h2><div class="scroll"><table><thead id="classHead"></thead><tbody id="classes"></tbody></table></div>
+</section>
+<section><h2>原图 / GT / 热图 / 误差对照</h2><p class="muted">左侧 Base，右侧为所选方案。图库按数据集、类别、正常/异常标签分层，按文件名等距抽取；全量指标与逐图 CSV 不抽样。筛选仅作用于已抽样图库，不能代表全量错误数。</p>
+<div class="bar"><label>筛选 <select id="filter"><option value="all">全部图库样本</option><option value="normal">正常图</option><option value="abnormal">异常图</option><option value="FP">任一组误报</option><option value="FN">任一组漏报</option><option value="fixFP">方案消除 Base 误报</option><option value="newFP">方案新增误报</option><option value="fixFN">方案补检 Base 漏报</option><option value="newFN">方案新增漏报</option><option value="good">方案表现好：TN 或 TP 且 Dice ≥ 0.7</option><option value="poor">方案定位差：Dice &lt; 0.3</option><option value="empty">异常图空像素标注</option></select></label><span id="count" class="muted" aria-live="polite"></span></div>
+<div id="cards" class="cards"></div><div class="bar" style="margin-top:12px"><button id="prev" type="button">上一页</button><span id="page"></span><button id="next" type="button">下一页</button></div></section>
+</main>
+<dialog id="detail"><div class="bar"><strong id="name"></strong><button type="button" id="close">关闭</button></div><p id="details"></p><div class="panels" id="panels"></div></dialog>
+<script type="application/json" id="payload">__DATA__</script>
+<script>
+"use strict";
+const d=JSON.parse(document.getElementById('payload').textContent),get=id=>document.getElementById(id), galleryOnly=__GALLERY_ONLY__;
+const el=(tag,text='')=>Object.assign(document.createElement(tag),{textContent:text}),pct=x=>x==null?'N/A':(100*x).toFixed(2)+'%',num=x=>x==null?'N/A':Number(x).toPrecision(5);
+const tr=(tag,items)=>{const r=el('tr');r.append(...items.map(x=>el(tag,x)));return r;},img=(src,alt)=>Object.assign(el('img'),{src,alt,loading:'lazy'});
+const dataset=get('dataset'),category=get('category'),comparison=get('comparison'),filter=get('filter');comparison.value='__RIGHT__';
+const metrics=['I_AUROC','I_AP','P_AUROC','P_AP','PRO_exact','F1_best','mean_dice','background_FPR_source_threshold','pixel_recall_source_threshold'];
+const headings=['正常 / 异常','FP / FN','图像 FPR','图像召回','I-AUROC','I-AP','P-AUROC','P-AP','AUPRO','F1-max','Dice','背景像素 FPR','像素召回','空标注'];
+get('head').append(tr('th',['方法',...headings,'同预算 FP','同预算 FPR','同预算召回']));get('classHead').append(tr('th',['类别 / 方法',...headings]));
+function values(r){return [`${r.normal_images} / ${r.abnormal_images}`,`${r.FP} / ${r.FN}`,pct(r.image_FPR),pct(r.image_recall),...metrics.map(k=>pct(r[k])),r.empty_masks];}
+for(const name of new Set(d.summary.map(r=>r.dataset)))dataset.add(new Option(name.toUpperCase(),name));
+function categories(){category.replaceChildren(new Option('全部类别',''));for(const name of new Set(d.cases.filter(r=>r.dataset===dataset.value).map(r=>r.category)))category.add(new Option(name,name));}
+categories();get('metrics').hidden=galleryOnly;
+get('coverage').textContent=`全量评价 ${d.images} 张 · 图库 ${d.gallery_images} 张 · 分层抽样比例 ${pct(d.sample_fraction)}`;
+get('baseline').textContent=`Base：${d.provenance.base_checkpoint}；SHA256：${d.provenance.base_sha256}`;
+get('thresholds').textContent=`源 CAL 图像/像素 FPR 目标 ${pct(d.image_fpr)} / ${pct(d.pixel_fpr)}。`+Object.keys(d.methods).map(k=>`${d.methods[k]}：图像阈值 ${num(d.thresholds[k].image)}，像素阈值 ${num(d.thresholds[k].pixel)}`).join('。');
+let page=0;function keys(){return ['base',comparison.value];}function inCategory(r){return r.dataset===dataset.value&&(!category.value||r.category===category.value);}
+function matches(r){if(!r.files||!inCategory(r))return false;const a=r.metrics.base,b=r.metrics[comparison.value];switch(filter.value){case 'normal':return !r.label;case 'abnormal':return r.label;case 'FP':case 'FN':return a.outcome===filter.value||b.outcome===filter.value;case 'fixFP':return a.outcome==='FP'&&b.outcome==='TN';case 'newFP':return a.outcome==='TN'&&b.outcome==='FP';case 'fixFN':return a.outcome==='FN'&&b.outcome==='TP';case 'newFN':return a.outcome==='TP'&&b.outcome==='FN';case 'good':return b.outcome==='TN'||(b.outcome==='TP'&&b.dice>=.7);case 'poor':return b.dice!=null&&b.dice<.3;case 'empty':return b.empty_anomaly_mask;default:return true;}}
+function detail(r){get('name').textContent=`${r.category} / ${r.filename} · ${r.label?'异常':'正常'}`;get('details').textContent=keys().map(k=>{const m=r.metrics[k];return `${d.methods[k]}：${m.outcome}，分数 ${num(m.score)}，Dice ${pct(m.dice)}，IoU ${pct(m.iou)}，像素召回 ${pct(m.recall)}`;}).join('。');const pictures=[['原图',r.files.original],['GT（框派生）',r.files.gt]];for(const [field,label] of [['heatmap','热图'],['overlay','叠加'],['errors','误差：绿命中 / 红误报 / 蓝漏检']])for(const k of keys())pictures.push([`${d.methods[k]} · ${label}`,r.files[k][field]]);get('panels').replaceChildren(...pictures.map(([label,path])=>{const f=el('figure');f.append(img(path,label),el('figcaption',label));return f;}));get('detail').showModal();}
+function render(){const pair=d.paired.find(p=>p.right===comparison.value);get('paired').textContent=`${d.methods[pair.right]} 相对 Base（全量）：补检 ${pair.recovered_FN} 张，新增漏报 ${pair.new_FN} 张，消除误报 ${pair.resolved_FP} 张，新增误报 ${pair.new_FP} 张。`;
+if(!galleryOnly){get('summary').replaceChildren(...d.summary.filter(r=>r.dataset===dataset.value).map(r=>tr('td',[d.methods[r.method],...values(r),`${r.matched_fp??'N/A'} / ${r.matched_budget??'N/A'}`,pct(r.matched_fpr),pct(r.matched_recall)])));get('classes').replaceChildren(...d.categories.filter(inCategory).map(r=>tr('td',[`${r.category} / ${d.methods[r.method]}`,...values(r)])));}
+const items=d.cases.filter(matches),pages=Math.max(1,Math.ceil(items.length/24));page=Math.max(0,Math.min(page,pages-1));get('page').textContent=`第 ${page+1} / ${pages} 页`;get('count').textContent=`命中图库 ${items.length} 张 / 全量 ${d.images} 张`;get('prev').disabled=page===0;get('next').disabled=page+1>=pages;
+const cards=items.slice(page*24,(page+1)*24).map(r=>{const b=Object.assign(el('button'),{className:'card',type:'button',onclick:()=>detail(r)}),p=Object.assign(el('div'),{className:'pair'});p.append(...keys().map(k=>img(r.files[k].overlay,d.methods[k])));b.append(p,el('strong',`${r.category} · ${r.filename}`),el('div',keys().map(k=>r.metrics[k].outcome).join(' → ')+` · Dice ${keys().map(k=>pct(r.metrics[k].dice)).join(' → ')}`));return b;});get('cards').replaceChildren(...(cards.length?cards:[el('p','当前筛选无图库样本。')]));}
+dataset.onchange=()=>{categories();page=0;render();};for(const x of [category,comparison,filter])x.onchange=()=>{page=0;render();};get('prev').onclick=()=>{page--;render();};get('next').onclick=()=>{page++;render();};get('close').onclick=()=>get('detail').close();render();
+</script>
+</html>

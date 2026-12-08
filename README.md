@@ -84,6 +84,12 @@ offline HTML/resource ZIP. No new Flow/Text training is performed. See
 
 ## LD dataset: older CLIP+DINO / MARA frozen-model test
 
+For **the historical Base versus the two sealed LD distance/residual methods**,
+run `run_ld_base_comparison.sh`. It recovers only the Base predictions, calibrates
+on the original VisA normal cohort, and exports three-method metrics plus separate
+Base-vs-distance and Base-vs-residual offline pages and one complete ZIP.
+See [the frozen Base comparison](docs/ld_base_comparison.md).
+
 `run_test_ld.sh` evaluates the prepared LD dataset with an existing CLIP+DINO
 Base or MARA checkpoint. It preserves the trained network and checkpoint gate
 settings, verifies the data, resumes completed categories, and exports CSV/JSON,
