@@ -11,6 +11,7 @@ from PIL import Image
 import torch
 from torch.nn.functional import normalize
 
+import build_coreset32_ld_report as ld_report
 import coreset32_residual_experiment as experiment
 import full_memory_residual_experiment as base
 import render_four_dataset_heatmaps as heat
@@ -146,6 +147,35 @@ class Coreset32Tests(unittest.TestCase):
                     self.assertIn("32 张正常图 Coreset 双残差基线", bundle.read("index.html").decode())
             self.assertEqual(base.PROTOCOL, old_protocol)
             self.assertEqual(original_files, {p.name: heat.sha256(p) for p in old.iterdir()})
+            before = {p.relative_to(work): heat.sha256(p) for p in work.rglob("*") if p.is_file()}
+            lock_sha = before[Path("predictions_lock.json")]
+            with self.assertRaisesRegex(ValueError, "Prediction lock differs"):
+                ld_report.build(work, root / "wrong_run", expected_images=1)
+            with self.assertRaisesRegex(ValueError, "must be separate"):
+                ld_report.build(work, work / "overlap", expected_sha=lock_sha, expected_images=1)
+            with patch.object(base, "FrozenDinoExtractor", side_effect=AssertionError("Report attempted inference")):
+                output = ld_report.build(work, root / "ld_report", expected_sha=lock_sha, expected_images=1)
+            ld = heat.read_json(output / "analysis.json")
+            self.assertEqual(ld["images"], 1)
+            self.assertEqual(ld["sampling"]["fraction"], 1.)
+            self.assertEqual({p["dataset"] for p in ld["summary"]}, {"ld"})
+            self.assertEqual(len(ld["paired"]), 6)
+            self.assertTrue(all(p["I_AUROC"] is None for p in ld["summary"]))
+            self.assertEqual(len(ld["cases"][0]["files"]), 4)
+            with ZipFile(output / ld_report.ARCHIVE) as bundle:
+                self.assertIsNone(bundle.testzip())
+                assets = json.loads(bundle.read("asset_manifest.json"))["files"]
+                self.assertEqual(set(bundle.namelist()), {*assets, "asset_manifest.json"})
+                self.assertTrue(all(v in assets for files in ld["cases"][0]["files"].values() for v in files.values()))
+                self.assertIn("不抽样", bundle.read("gallery.html").decode())
+            with self.assertRaises(FileExistsError):
+                ld_report.build(work, output, expected_sha=lock_sha, expected_images=1)
+            self.assertEqual(before, {p.relative_to(work): heat.sha256(p) for p in work.rglob("*") if p.is_file()})
+            ld_path = work / "predictions" / (ld["cases"][0]["id"] + ".npz")
+            ld_path.write_bytes(b"modified")
+            with self.assertRaisesRegex(ValueError, "Locked prediction has changed"):
+                ld_report.build(work, root / "changed_source", expected_sha=lock_sha, expected_images=1)
+            self.assertFalse((root / "changed_source").exists())
 
 
 if __name__ == "__main__":

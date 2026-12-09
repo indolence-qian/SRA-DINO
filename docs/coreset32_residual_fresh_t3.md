@@ -1,5 +1,7 @@
 # 32 张正常图 Coreset 双残差基线
 
+本实验的 `dual_hr` 已固定为[论文最终基线](paper_final_baseline.md)。若需要这份冻结结果的 LD 全部 251 张可视化，使用 [LD 全量离线导出](coreset32_ld_full_report.md)，不重训也不覆盖四库报告。
+
 用独立新目录 `checkpoint/coreset32_residual_fresh_t3_v1`，不复用全量库实验或旧 Softmax 实验的权重、归一化统计、银行、源残差或预测。默认只读原四库 v1 的 `config.json`、`manifest.json`、`references.json` 以复用测试清单、VisA 划分与原四张参考。若旧清单不可读或不存在，令 `COHORT_DIR=''` 从数据目录新建划分；原四张对照随之变成新选的四张，不能把两个清单的结果当成逐图严格配对。
 
 VisA 和目标 MVTec、BTAD、MPDD、LD 按类别分别从正常 TRAIN 选最多 32 张，排除查询重复内容。数据不足 32 张使用实际数量，至少四张。各 DINO 层独立建立全局/局部库，默认各层两者共保留 4096 个 patch（约 1:4）；每个池确定性预采样最多 8192 个候选，在 64 维随机投影上做贪心 Coreset，保存被选中的原始 1024 维 FP16 patch。四张对照用独立的同预算 Coreset，不是用某个大库里的前四个 patch；`banks/<dataset>__<category>/index.json` 记录实际原图和候选/保留 patch 数。查询时把这两个精简库一次性送入该类别的处理设备，FP32 余弦精确 Top-1，**不使用 Softmax**。

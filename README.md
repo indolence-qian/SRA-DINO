@@ -5,6 +5,12 @@
 
 ![](asset/comparison.png)
 
+## 论文冻结基线与 LD 全量复盘
+
+论文定稿采用 **Coreset32 + fresh T3（`dual_hr`，无 Flow）**。见[基线主表与锁定口径](docs/paper_final_baseline.md)、
+[论文框架](论文框架.md)、[消融](消融试验.md)和[对比](对比实验.md)。
+用 [`run_coreset32_ld_report.sh`](run_coreset32_ld_report.sh) 从封存结果导出 [LD 251 张全量离线报告](docs/coreset32_ld_full_report.md)，无需重训或推理。
+
 ## 高分辨率 × 残差特征四组消融
 
 独立入口 [`run_exp_factorial_ablation.sh`](run_exp_factorial_ablation.sh) 自动运行：
@@ -36,9 +42,9 @@ Zero-Shot Anomaly Detection (ZSAD) seeks to identify anomalies from arbitrary no
 ## Results
 ![](asset/visualization.png)
 
-## Fresh current network: four-dataset train and test
+## Historical Flow-based network: four-dataset train and test
 
-`run_four_datasets_with_html.sh` is the unified entry for the current **DINO
+`run_four_datasets_with_html.sh` is the unified entry for the historical **DINO
 residual + constraint/Flow + high-resolution + text** experiment. Default
 `PIPELINE_MODE=auto` visualizes the existing v1 results without retraining;
 `PIPELINE_MODE=train` trains on VisA, evaluates **MVTec, BTAD, MPDD and LD**, then
