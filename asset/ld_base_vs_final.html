@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LD 缺陷检测评估报告｜历史基线与最终基线</title>
+<style>
+:root { color:#182e45; background:#eff3f7; font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif; }
+* { box-sizing:border-box; }
+body { margin:0; }
+header { background:#17324a; color:white; padding:24px max(16px, calc((100vw - 1340px)/2)); }
+header p { color:#e2edf5; margin-top:5px; }
+h1,h2,h3,p { margin:0; }
+h1 { font-size:clamp(24px,4vw,30px); }
+h2 { font-size:19px; margin-bottom:8px; }
+h3 { font-size:16px; }
+main { max-width:1380px; margin:auto; padding:16px; }
+section { background:white; border:1px solid #d1dce7; border-radius:10px; padding:16px; margin-bottom:16px; }
+.toolbar,.links { display:flex; flex-wrap:wrap; align-items:end; gap:10px 16px; }
+.toolbar { margin-top:12px; }
+.links { margin-top:10px; }
+label { color:#3f556a; }
+label select { display:block; max-width:100%; }
+select,button { font:inherit; color:inherit; border:1px solid #aebfcd; padding:6px 9px; border-radius:5px; background:white; }
+button:not(:disabled),summary { cursor:pointer; }
+button:disabled { opacity:.55; }
+a { color:#086d8e; }
+.muted { color:#42596e; font-size:.92rem; }
+.lead { margin-top:5px; }
+.summary-line { margin-top:9px; padding:7px 10px; background:#eaf3f5; }
+details { margin-top:9px; }
+details ul { margin:4px 0; padding-left:23px; }
+.scroll { overflow:auto; margin-top:8px; }
+table { border-collapse:collapse; width:100%; white-space:nowrap; font-variant-numeric:tabular-nums; }
+th,td { padding:7px 8px; text-align:right; border-bottom:1px solid #e2e9f0; }
+th { background:#eaf0f6; }
+th:first-child,td:first-child { text-align:left; }
+th[colspan] { text-align:center; }
+tr.baseline td { background:#eef6f5; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr)); gap:12px; margin:12px 0; }
+#grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr)); }
+.case-comparison { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:8px 0; }
+#images { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.case { text-align:left; padding:8px; min-width:0; overflow-wrap:anywhere; }
+.case img { width:100%; height:150px; object-fit:contain; display:block; background:#e9eef5; margin-bottom:6px; }
+.file { font-size:.85rem; color:#42596e; }
+dialog { width:min(1100px,95vw); max-height:92vh; border:1px solid #aebfcd; border-radius:10px; color:inherit; }
+dialog::backdrop { background:#0a233bbd; }
+.detail-bar { display:flex; justify-content:space-between; align-items:start; gap:12px; }
+.detail-bar h2 { overflow-wrap:anywhere; min-width:0; }
+.detail-bar button { flex-shrink:0; }
+figure { margin:0; }
+figure img { width:100%; height:190px; object-fit:contain; background:#e9eef5; }
+figcaption { font-size:.9rem; }
+@media (max-width:480px) { main,section { padding:10px; } }
+.evaluation-issues { padding-left:23px; }
+.evaluation-issues li + li { margin-top:5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LD 缺陷检测评估报告｜历史基线与最终基线</h1>
+  <p id="coverage"></p>
+</header>
+<main>
+<section aria-labelledby="intro">
+  <h2 id="intro">评估范围与对照方案</h2>
+  <p>五种方案使用同一批 LD 测试图像，分别评估图像级异常检测和像素级缺陷定位。</p>
+  <p id="baselineResult" class="summary-line"></p>
+  <p id="textResult" class="lead"></p>
+  <details>
+    <summary>对照方案设置</summary>
+    <ul>
+      <li><strong>历史基线（CLIP+DINO 双塔）</strong>。采用归档的第 14 轮权重进行整图推理。该方案未使用 LD 正常参考库及高分辨率局部图像。</li>
+      <li><strong>4 张正常参考图像＋高分辨率局部图像</strong>：每类使用 4 张正常参考图像，在相同 Coreset 容量预算下，融合整图和四块高分辨率局部图像的视觉距离分数。</li>
+      <li><strong>最多 32 张正常参考图像＋高分辨率局部图像</strong>：每类使用最多 32 张正常参考图像，沿用相同的视觉距离评分和视图融合方式。</li>
+      <li><strong>最终基线（重训视觉-文本对齐块）</strong>：沿用最多 32 张正常参考图像及整图与局部图像融合方式。对齐块将视觉差异与缺陷文本描述匹配，将正向文本分数按权重加入视觉距离分数。</li>
+      <li><strong>最终基线（无高分辨率局部图像）</strong>：使用与最终基线相同的模型权重和正常参考图像，仅以整图分支生成异常热图和图像级异常分数，用于评估局部图像的贡献。</li>
+    </ul>
+    <p class="muted" id="training"></p>
+  </details>
+  <div class="links"><a href="index.html">评估指标与样本</a><a href="gallery.html">样本图库</a><a href="dino_layers.html">DINO 逐层定位诊断</a><a href="index.html#ld-evaluation">测试结论</a><a href="summary.csv">下载总体指标</a><a href="per_category.csv">下载类别指标</a><a href="per_image.csv">下载逐图结果</a><a href="paired_transitions.csv">下载逐图判定变化</a></div>
+</section>
+<section>
+  <h2>样本筛选与方案对照</h2>
+  <div class="toolbar">
+    <label>数据集<select id="dataset"></select></label>
+    <label>零件类别<select id="category"></select></label>
+    <label>左侧方案<select id="left"></select></label>
+    <label>右侧方案<select id="right"></select></label>
+    <label>样本筛选<select id="quality">
+      <option value="different" selected>图像级判定不同</option>
+      <option value="localization">定位差异（Dice 相差至少 5 个百分点）</option>
+      <option value="all">全部图库样本</option>
+      <option value="FP">右侧方案误报</option>
+      <option value="FN">右侧方案漏报</option>
+      <option value="good">右侧方案正确判定</option>
+      <option value="poor">右侧方案定位重合度低</option>
+      <option value="fixed">右侧方案纠正左侧漏报</option>
+      <option value="empty">异常图像缺少有效位置标注</option>
+    </select></label>
+  </div>
+  <p class="muted lead">默认对照历史 CLIP+DINO 双塔基线与最终基线，优先展示图库中图像级判定不同的样本。类别筛选同时作用于类别指标和图库。</p>
+  <p id="filterHelp" class="muted" aria-live="polite"></p>
+</section>
+<section id="tables">
+  <h2>评估指标</h2>
+  <p>图像级指标衡量异常图像的判定结果，像素级指标衡量缺陷区域的定位表现。</p>
+  <div class="scroll"><table aria-label="所有测试图的指标"><thead id="head"></thead><tbody id="datasetRows"></tbody></table></div>
+  <h3 class="lead">类别指标</h3>
+  <div class="scroll"><table aria-label="各零件类别的指标"><thead id="categoryHead"></thead><tbody id="categoryRows"></tbody></table></div>
+  <details>
+    <summary>指标定义与评价口径</summary>
+    <ul>
+      <li><strong>误报</strong>为正常图像被判为异常，<strong>漏报</strong>为异常图像被判为正常。正常图像误报率以正常图像总数为分母，异常检出率以异常图像总数为分母。</li>
+      <li><strong>AUROC</strong>衡量异常图像或异常像素的分数高于对应正常样本的能力。<strong>像素级 AP</strong>综合衡量像素定位的精确率与召回率。<strong>AUPRO@0.30</strong>衡量背景像素误报率不超过 30% 时对标注区域的覆盖表现。</li>
+      <li><strong>Dice</strong>衡量阈值筛选后的预测区域与标注区域的重合程度。LD 的像素级评价以人工标注框内区域为参考。</li>
+      <li><strong>小区域命中</strong>以面积不超过评估图像 0.1% 的标注区域为统计对象，预测区域覆盖其面积至少 10% 时计为命中。</li>
+      <li>总体误报率和检出率按图像汇总。其余百分比指标取可计算类别的等权平均。轴类 Cam5 的 107 张测试图像均为异常图像，其正常图像误报率和图像级 AUROC 无法计算，LD 总体图像级 AUROC 由其余 3 个类别计算。缺少有效位置标注的异常图像仍纳入图像级评价。</li>
+    </ul>
+    <p id="calibration" class="muted"></p>
+  </details>
+</section>
+<section>
+  <h2>逐图检测与定位结果</h2>
+  <div class="summary-line" aria-live="polite"><p id="pairDetection"></p><p id="pairLocalization"></p></div>
+  <p id="galleryCount" class="muted" aria-live="polite"></p>
+  <p class="muted">每张卡片并排显示同一图像在两种方案下的热图叠加结果和 Dice。打开样本可进一步对照原图、标注和定位误差。</p>
+  <div class="grid" id="grid"></div>
+  <div class="toolbar"><button type="button" id="prev">上一页</button><button type="button" id="next">下一页</button><span id="page" class="muted"></span></div>
+</section>
+<section id="ld-evaluation" aria-labelledby="ld-evaluation-title">
+  <h2 id="ld-evaluation-title">LD 数据集测试结论</h2>
+  <h3>历史基线与最终基线</h3>
+  <p id="baselineDetectionComparison"></p>
+  <p class="lead" id="baselineLocalizationComparison"></p>
+  <p class="lead" id="baselinePairedComparison"></p>
+  <h3 class="lead">最终基线的组件对照</h3>
+  <ul class="evaluation-issues">
+    <li><strong>视觉-文本对齐块。</strong> 使用同一批正常参考图像和高分辨率局部图像时，引入对齐块使漏报由 63 张降至 57 张，误报由 17 张降至 16 张。</li>
+    <li><strong>高分辨率局部图像。</strong> 相比「无高分辨率局部图像」方案，使用局部图像后，像素级 AP 由 16.11% 提升至 17.53%，AUPRO@0.30 由 84.18% 提升至 87.13%。</li>
+    <li><strong>4 张正常参考图像方案。</strong> 在各方案的标定阈值下，该方案较最终基线多检出 15 张异常图像，同时多误报 6 张正常图像。</li>
+  </ul>
+  <h3 class="lead">最终基线的主要问题</h3>
+  <ul class="evaluation-issues">
+    <li><strong>齿轮齿面漏报集中。</strong> 50 张异常图像中漏报 36 张，占最终基线全部漏报的 63.16%。</li>
+    <li><strong>轴类 Cam26 误报率较高。</strong> 17 张正常图像中有 6 张误报，误报率为 35.29%。</li>
+    <li><strong>轴类 Cam5 定位表现较弱。</strong> 像素级 AP 为 2.82%。该类别缺少正常测试图像，图像级 AUROC 和误报率无法计算。</li>
+  </ul>
+  <p class="muted">两种基线属于完整系统对照，差异同时涉及正常参考、局部图像及异常评分方式。LD 的定位评价以人工标注框内区域为参考。</p>
+</section>
+</main>
+<dialog id="detail" aria-labelledby="detailTitle">
+  <div class="detail-bar"><h2 id="detailTitle"></h2><button type="button" id="close">关闭</button></div>
+  <p id="detailTruth"></p>
+  <p id="detailLeft"></p>
+  <p id="detailRight"></p>
+  <p id="detailDifference"></p>
+  <p><a id="detailLayers">查看该图的 DINO 逐层热图</a></p>
+  <p class="muted lead">热图采用独立色阶，方案间的定位差异可通过 Dice 和定位误差图比较。定位误差图中，绿色为预测与标注重叠区域，红色为误检区域，蓝色为漏检区域。</p>
+  <div class="grid" id="images"></div>
+</dialog>
+<script type="application/json" id="payload">__DATA__</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("payload").textContent);
+const byId = id => document.getElementById(id);
+const galleryOnly = __GALLERY_ONLY__;
+byId("ld-evaluation").hidden = galleryOnly;
+const categoryNames = {
+  gear_teeth: "齿轮齿面",
+  shaft_cam26: "轴类 Cam26",
+  shaft_cam5: "轴类 Cam5",
+  shaft_cam9: "轴类 Cam9",
+};
+const outcomes = {TP: "正确检出", TN: "正确判为正常", FP: "误报", FN: "漏报"};
+const methodName = id => data.methods[id];
+const categoryName = id => categoryNames[id] ?? id;
+const pct = value => value == null ? "无法计算" : `${(100 * value).toFixed(2)}%`;
+const outcome = value => outcomes[value] ?? value;
+const dataset = byId("dataset");
+const category = byId("category");
+const left = byId("left");
+const right = byId("right");
+const quality = byId("quality");
+const perPage = 24;
+const diceDifferenceThreshold = 0.05;
+let page = 0;
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function row(cells, tag = "td") {
+  const tr = element("tr");
+  tr.append(...cells.map(value => element(tag, value)));
+  return tr;
+}
+
+for (const value of new Set(data.summary.map(item => item.dataset))) {
+  dataset.add(new Option(value.toUpperCase(), value));
+}
+for (const id of Object.keys(data.methods)) {
+  left.add(new Option(methodName(id), id));
+  right.add(new Option(methodName(id), id));
+}
+left.value = "base";
+right.value = "dual_hr";
+byId("tables").hidden = galleryOnly;
+
+const baseline = data.summary.find(item => item.method === "dual_hr");
+const historical = data.summary.find(item => item.method === "base");
+const comparison = data.paired.find(item => item.left === "base" && item.right === "dual_hr");
+byId("coverage").textContent = `测试样本共 ${data.images} 张，正常图像 ${baseline.normal_images} 张，异常图像 ${baseline.abnormal_images} 张。图库展示 ${data.sampling.selected} 张，评价覆盖全部测试图像。`;
+byId("baselineResult").textContent = `最终基线检出 ${baseline.TP} 张异常图像，漏报 ${baseline.FN} 张，误报 ${baseline.FP} 张正常图像。`;
+byId("textResult").textContent = `历史基线与最终基线使用相同的 LD 测试清单和 VisA 正常标定样本。`;
+byId("training").textContent = `本报告采用已封存的测试结果。视觉-文本对齐块采用 VisA 验证集选定的第 ${data.epoch} 轮权重，文本分数融合系数为 ${data.text_strength.toFixed(2)}。`;
+byId("calibration").textContent = `各方案使用相同的 ${data.thresholds.full_hr.normal_images} 张 VisA 正常图像分别标定图像级和像素级阈值，源域目标误报率分别为 ${pct(data.image_fpr)} 和 ${pct(data.pixel_fpr)}。分数严格高于相应阈值时判定为异常。表中误报率为 LD 实测值。`;
+
+byId("baselineDetectionComparison").textContent =
+  `历史基线的异常检出率为 ${pct(historical.image_recall)}，正常图像误报率为 ${pct(historical.image_FPR)}。最终基线的对应指标为 ${pct(baseline.image_recall)} 和 ${pct(baseline.image_FPR)}。`;
+byId("baselineLocalizationComparison").textContent =
+  `像素级 AP 分别为 ${pct(historical.P_AP)} 和 ${pct(baseline.P_AP)}，AUPRO@0.30 分别为 ${pct(historical.PRO_exact)} 和 ${pct(baseline.PRO_exact)}（历史基线、最终基线）。`;
+byId("baselinePairedComparison").textContent =
+  `在同一批 ${data.images} 张图像上，最终基线相对历史基线纠正漏报 ${comparison.recovered_FN} 张，新增漏报 ${comparison.new_FN} 张，纠正误报 ${comparison.resolved_FP} 张，新增误报 ${comparison.new_FP} 张。`;
+
+function setCategories() {
+  const names = new Set(data.categories.filter(item => item.dataset === dataset.value).map(item => item.category));
+  category.replaceChildren(new Option("全部类别", "all"));
+  for (const name of names) category.add(new Option(`${categoryName(name)}（${name}）`, name));
+}
+
+function tableHeader(id, label) {
+  const groups = row([label, "图像级异常检测", "像素级缺陷定位"], "th");
+  groups.cells[0].rowSpan = 2;
+  groups.cells[0].scope = "col";
+  for (let i = 1; i < groups.cells.length; i++) groups.cells[i].scope = "colgroup";
+  groups.cells[1].colSpan = 6;
+  groups.cells[2].colSpan = 5;
+  const columns = row(["测试图像数", "误报数", "漏报数", "正常图像误报率", "异常检出率", "图像级 AUROC",
+                       "像素级 AUROC", "像素级 AP", "AUPRO@0.30", "平均 Dice", "小区域命中"], "th");
+  for (const cell of columns.cells) cell.scope = "col";
+  byId(id).replaceChildren(groups, columns);
+}
+
+function metricRow(item, includeCategory) {
+  const label = `${includeCategory ? categoryName(item.category) + "／" : ""}${methodName(item.method)}`;
+  const normalRequired = value => value == null && item.normal_images === 0 ? "无法计算（无正常测试样本）" : pct(value);
+  const line = row([label, item.images, item.FP, item.FN, normalRequired(item.image_FPR), pct(item.image_recall), normalRequired(item.I_AUROC),
+    pct(item.P_AUROC), pct(item.P_AP), pct(item.PRO_exact), pct(item.mean_dice), `${item.small_hits_source_threshold} / ${item.small_components}`]);
+  if (item.method === "dual_hr") line.className = "baseline";
+  return line;
+}
+
+function inCategory(item) {
+  return item.dataset === dataset.value && (category.value === "all" || item.category === category.value);
+}
+
+function diceDifference(leftMetric, rightMetric) {
+  if (leftMetric.dice == null || rightMetric.dice == null) return null;
+  return rightMetric.dice - leftMetric.dice;
+}
+
+function formatDiceDifference(difference) {
+  if (difference == null) return "Dice 差值不适用";
+  const rounded = (difference * 100).toFixed(2);
+  return `右侧较左侧 Dice 变化 ${Number(rounded) > 0 ? "+" : ""}${Number(rounded).toFixed(2)} 个百分点`;
+}
+
+function summarizePair(items) {
+  let correctedMisses = 0, newMisses = 0, correctedFalseAlarms = 0, newFalseAlarms = 0;
+  let diceEligible = 0, improved = 0, declined = 0;
+  for (const item of items) {
+    const a = item.metrics[left.value];
+    const b = item.metrics[right.value];
+    if (a.outcome === "FN" && b.outcome === "TP") correctedMisses++;
+    if (a.outcome === "TP" && b.outcome === "FN") newMisses++;
+    if (a.outcome === "FP" && b.outcome === "TN") correctedFalseAlarms++;
+    if (a.outcome === "TN" && b.outcome === "FP") newFalseAlarms++;
+    const difference = diceDifference(a, b);
+    if (difference == null) continue;
+    diceEligible++;
+    if (difference >= diceDifferenceThreshold) improved++;
+    if (difference <= -diceDifferenceThreshold) declined++;
+  }
+  const changed = correctedMisses + newMisses + correctedFalseAlarms + newFalseAlarms;
+  byId("pairDetection").textContent =
+    `当前类别范围的全量评价共 ${items.length} 张。图像级判定一致 ${items.length - changed} 张，判定不同 ${changed} 张。` +
+    `右侧相对左侧纠正漏报 ${correctedMisses} 张、新增漏报 ${newMisses} 张、纠正误报 ${correctedFalseAlarms} 张、新增误报 ${newFalseAlarms} 张。`;
+  byId("pairLocalization").textContent =
+    `在 ${diceEligible} 张可计算两种方案 Dice 的图像中，右侧相对左侧提高至少 5 个百分点的有 ${improved} 张，下降至少 5 个百分点的有 ${declined} 张。`;
+}
+
+function passesFilter(item) {
+  const a = item.metrics[left.value];
+  const b = item.metrics[right.value];
+  switch (quality.value) {
+    case "different": return a.outcome !== b.outcome;
+    case "localization": {
+      const difference = diceDifference(a, b);
+      return difference != null && Math.abs(difference) >= diceDifferenceThreshold;
+    }
+    case "FP": case "FN": return b.outcome === quality.value;
+    case "good": return b.outcome === "TN" || (b.outcome === "TP" && b.dice >= .7);
+    case "poor": return b.dice != null && b.dice < .3;
+    case "fixed": return a.outcome === "FN" && b.outcome === "TP";
+    case "empty": return b.empty_anomaly_mask;
+    default: return true;
+  }
+}
+
+function image(src, alt) {
+  return Object.assign(element("img"), {src, alt, loading: "lazy"});
+}
+
+function overlap(value) {
+  return value == null ? "Dice 不适用" : `Dice ${pct(value)}`;
+}
+
+function showDetail(item) {
+  const a = item.metrics[left.value];
+  const b = item.metrics[right.value];
+  byId("detailTitle").textContent = `${categoryName(item.category)} · ${item.filename}`;
+  const mark = b.empty_anomaly_mask ? "，缺少位置标注" : "";
+  byId("detailTruth").textContent = `数据集标签为${item.label ? "异常" : "正常"}${mark}。`;
+  const describe = (side, id, value) => `${side} · ${methodName(id)}：${outcome(value.outcome)}，${overlap(value.dice)}`
+    + (value.background_fpr == null ? "" : `，背景像素误报率 ${pct(value.background_fpr)}`);
+  byId("detailLeft").textContent = describe("左侧", left.value, a);
+  byId("detailRight").textContent = describe("右侧", right.value, b);
+
+  byId("detailDifference").textContent = formatDiceDifference(diceDifference(a, b));
+  byId("detailLayers").href = `dino_layers.html?sample=${encodeURIComponent(item.id)}`;
+
+  const panels = [["原图", item.files.four_hr.original], ["人工标注区域（白色为标注框内区域）", item.files.four_hr.gt]];
+  for (const [kind, caption] of [["overlay", "热图叠加结果"], ["heatmap", "异常热图"], ["errors", "像素级定位误差"]]) {
+    panels.push([`左侧 · ${caption}`, item.files[left.value][kind]], [`右侧 · ${caption}`, item.files[right.value][kind]]);
+  }
+  byId("images").replaceChildren(...panels.map(([caption, src]) => {
+    const figure = element("figure");
+    figure.append(image(src, caption), element("figcaption", caption));
+    return figure;
+  }));
+  byId("detail").showModal();
+}
+
+function galleryCard(item) {
+  const card = element("button", undefined, "case");
+  card.type = "button";
+  const a = item.metrics[left.value];
+  const b = item.metrics[right.value];
+  const comparison = element("span", undefined, "case-comparison");
+  for (const [side, id, metric] of [["左侧", left.value, a], ["右侧", right.value, b]]) {
+    const panel = element("span");
+    panel.append(image(item.files[id].overlay, `${side}方案的热图叠加结果`),
+      element("span", `${side} ${outcome(metric.outcome)} · ${overlap(metric.dice)}`));
+    comparison.append(panel);
+  }
+  card.append(element("strong", `${categoryName(item.category)} · ${item.label ? "异常图像" : "正常图像"}`),
+    comparison, element("div", formatDiceDifference(diceDifference(a, b)), "muted"),
+    element("div", item.filename, "file"));
+  card.onclick = () => showDetail(item);
+  return card;
+}
+
+function render() {
+  if (!galleryOnly) {
+    byId("datasetRows").replaceChildren(...data.summary.filter(item => item.dataset === dataset.value).map(item => metricRow(item, false)));
+    byId("categoryRows").replaceChildren(...data.categories.filter(inCategory).map(item => metricRow(item, true)));
+  }
+  byId("filterHelp").textContent = {
+    different: "比较图像级正常／异常判定。各方案使用各自在 VisA 标定的阈值。",
+    localization: "按两种方案的 Dice 差值绝对值从高到低排序，包含定位改善和下降的样本。5 个百分点为展示筛选条件。",
+    good: "包括正确判为正常的图像，以及正确检出且 Dice 不低于 0.70 的异常图像。",
+    poor: "筛选 Dice 低于 0.30 的样本。该筛选条件可包含图像级判定正确的样本。",
+    fixed: "筛选左侧方案漏报且右侧方案正确检出的异常图像。",
+    empty: "筛选缺少有效位置标注的异常图像。",
+  }[quality.value] ?? "";
+  const scopedCases = data.cases.filter(inCategory);
+  summarizePair(scopedCases);
+  const galleryCases = scopedCases.filter(item => item.in_gallery);
+  const cases = galleryCases.filter(passesFilter);
+  if (quality.value === "localization") {
+    const magnitude = item => Math.abs(diceDifference(item.metrics[left.value], item.metrics[right.value]));
+    cases.sort((a, b) => magnitude(b) - magnitude(a));
+  }
+  const pages = Math.max(1, Math.ceil(cases.length / perPage));
+  page = Math.max(0, Math.min(page, pages - 1));
+  byId("galleryCount").textContent = `当前图库包含 ${galleryCases.length} 张，符合筛选条件的样本为 ${cases.length} 张。图库按类别和图像标签对文件名分层等距抽样。`;
+  const cards = cases.slice(page * perPage, (page + 1) * perPage).map(galleryCard);
+  byId("grid").replaceChildren(...(cards.length ? cards : [element("p", "图库中无符合当前筛选条件的样本。") ]));
+  byId("prev").disabled = page === 0;
+  byId("next").disabled = page + 1 >= pages;
+  byId("page").textContent = `第 ${page + 1} / ${pages} 页`;
+}
+
+dataset.onchange = () => { setCategories(); page = 0; render(); };
+for (const control of [category, left, right, quality]) control.onchange = () => { page = 0; render(); };
+byId("prev").onclick = () => { page--; render(); };
+byId("next").onclick = () => { page++; render(); };
+byId("close").onclick = () => byId("detail").close();
+setCategories();
+if (!data.cases.some(item => item.in_gallery && passesFilter(item))) quality.value = "all";
+tableHeader("head", "方法");
+tableHeader("categoryHead", "类别和方法");
+render();
+</script>
+</body>
+</html>

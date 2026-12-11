@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LD 数据集｜DINO 逐层定位诊断</title>
+<style>
+:root { font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif; color:#182e45; background:#eff3f7; }
+* { box-sizing:border-box; }
+body { margin:0; }
+header { background:#17324a; color:white; padding:20px max(16px,calc((100vw - 1300px)/2)); }
+header a { color:#d5f4ff; margin-right:12px; }
+h1,h2,h3,p { margin:0 0 6px; }
+h1 { font-size:clamp(23px,4vw,30px); }
+h2 { font-size:19px; }
+h3 { font-size:16px; }
+main { max-width:1320px; margin:auto; padding:16px; }
+section { background:white; border:1px solid #d1dce7; border-radius:10px; margin-bottom:16px; padding:16px; }
+.toolbar,.links { display:flex; flex-wrap:wrap; align-items:end; gap:8px 16px; }
+label select { display:block; }
+select { font:inherit; color:inherit; display:block; padding:6px; border:1px solid #aebfcd; border-radius:5px; background:white; max-width:min(580px,82vw); }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:10px; margin:12px 0; }
+.reference { grid-template-columns:repeat(2,minmax(0,1fr)); }
+figure { margin:0; background:#f1f5f8; border-radius:6px; padding:8px; }
+figure img { width:100%; max-height:230px; object-fit:contain; background:#e5edf4; }
+figcaption { font-weight:600; }
+.muted { font-size:.93rem; color:#42596e; }
+.legend { width:min(300px,100%); height:12px; border-radius:4px; background:linear-gradient(90deg,#000080,blue,cyan,yellow,red,#800000); }
+</style>
+</head>
+<body>
+<header>
+  <h1>LD 数据集｜DINO 逐层定位诊断</h1>
+  <nav><a href="index.html">五方案评估报告</a><a href="gallery.html">样本图库</a></nav>
+</header>
+<main>
+<section>
+  <h2>评分方法与显示范围</h2>
+  <p id="coverage"></p>
+  <p>每层独立将归一化图像块特征与同层、同尺度的正常参考库进行最近邻匹配，以特征差的 L2 距离作为异常分数。每层均融合整图与四个局部视图。</p>
+  <p id="official"></p>
+  <p>逐层结果用于分析视觉距离分量。最终基线还融合视觉-文本对齐分数，各层热图不表示最终报警判定。</p>
+  <p class="muted" id="audit"></p>
+  <div class="legend" aria-hidden="true"></div><p class="muted" id="scale"></p>
+</section>
+<section>
+  <h2>样本与图层选择</h2>
+  <div class="toolbar">
+    <label>数据集<select id="dataset"></select></label>
+    <label>类别<select id="category"></select></label>
+    <label>数据集标签<select id="label"><option value="all">全部</option><option value="false">正常</option><option value="true">异常</option></select></label>
+    <label>样本<select id="sample"></select></label>
+    <label>图层<select id="layer"></select></label>
+    <label>显示方式<select id="mode"><option value="overlay">热图叠加</option><option value="heatmap">异常热图</option></select></label>
+  </div>
+  <p id="sampleCount" class="muted" aria-live="polite"></p>
+</section>
+<section id="result" hidden>
+  <h2 id="filename"></h2>
+  <div class="grid reference" id="reference"></div>
+  <div class="links"><a id="scores" download>下载该样本逐层距离（NPZ）</a><a id="tokens" download hidden>下载该样本整图逐层特征（NPZ）</a></div>
+  <div class="grid" id="maps"></div>
+</section>
+</main>
+<script type="application/json" id="payload">__LAYER_DATA__</script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const data = JSON.parse(byId("payload").textContent);
+const dataset = byId("dataset"), category = byId("category"), label = byId("label");
+const sample = byId("sample"), layer = byId("layer"), mode = byId("mode");
+const selected = new URLSearchParams(location.search).get("sample");
+const initial = data.cases.find(item => item.id === selected);
+
+function blockLabel(block) {
+  return `第 ${block} 层 · ${data.official_blocks.includes(block) ? "原方案使用" : "补充诊断"}`;
+}
+
+function figure(path, caption) {
+  const node = document.createElement("figure");
+  const image = Object.assign(document.createElement("img"), {src:path, alt:caption, loading:"lazy"});
+  const text = document.createElement("figcaption");
+  text.textContent = caption;
+  node.append(image, text);
+  return node;
+}
+
+function setCategories() {
+  const categories = new Set(data.cases.filter(item => item.dataset === dataset.value).map(item => item.category));
+  category.replaceChildren(new Option("全部类别", "all"), ...[...categories].map(name => new Option(name, name)));
+}
+
+function setSamples(preferred) {
+  const items = data.cases.filter(item => item.dataset === dataset.value
+    && (category.value === "all" || item.category === category.value)
+    && (label.value === "all" || String(item.label) === label.value));
+  sample.replaceChildren(...items.map(item => new Option(item.filename, item.id)));
+  if (items.some(item => item.id === preferred)) sample.value = preferred;
+  byId("sampleCount").textContent = `当前筛选范围包含 ${items.length} 张图像。`;
+  render();
+}
+
+function render() {
+  const item = data.cases.find(row => row.id === sample.value);
+  byId("result").hidden = !item;
+  if (!item) return;
+  byId("filename").textContent = `${item.category} · ${item.filename} · ${item.label ? "异常" : "正常"}`;
+  byId("reference").replaceChildren(figure(item.original,"原图"), figure(item.gt,"人工标注框内区域"));
+  byId("scores").href = item.scores;
+  byId("tokens").hidden = !item.tokens;
+  if (item.tokens) byId("tokens").href = item.tokens;
+  const maps = item.maps.filter(map => layer.value === "all" || String(map.block) === layer.value);
+  byId("maps").replaceChildren(...maps.map(map => figure(map[mode.value], blockLabel(map.block))));
+}
+
+byId("coverage").textContent = `本页覆盖 ${data.cases.length} / ${data.images} 张 LD 图像，展示 DINOv3 ViT-L/16 的 ${data.blocks.length} / ${data.block_count} 层。层号从 1 开始。`;
+byId("official").textContent = `原方案使用第 ${data.official_blocks.join("、")} 层。其余层在相同正常参考图上建立各自的 Coreset，供逐层诊断。局部视图融合权重为 ${(100 * data.local_weight).toFixed(0)}%。`;
+byId("audit").textContent = `在展示范围内，按原方案聚合所用层得到的视觉距离图与封存视觉距离图的最大绝对分数差为 ${data.max_visual_reconstruction_delta.toExponential(3)}。`;
+byId("scale").textContent = `统一色标 0–${data.display_max}（L2 距离）。高于上限的分数以色标上限显示。暖色表示较大的视觉特征距离。`;
+dataset.replaceChildren(...[...new Set(data.cases.map(item => item.dataset))].map(name => new Option(name.toUpperCase(),name)));
+if (initial) dataset.value = initial.dataset;
+setCategories();
+layer.replaceChildren(new Option("所有已导出的层","all"), ...data.blocks.map(block => new Option(blockLabel(block),block)));
+dataset.onchange = () => { setCategories(); setSamples(); };
+category.onchange = label.onchange = () => setSamples(sample.value);
+sample.onchange = layer.onchange = mode.onchange = render;
+setSamples(initial?.id);
+</script>
+</body>
+</html>
