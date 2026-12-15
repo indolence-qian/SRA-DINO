@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LD · DINOv3 层权重验证</title>
+<style>
+:root{--navy:#102a3d;--ink:#193549;--sub:#597080;--line:#d9e2e6;--blue:#127969;--gold:#b85a20;--light:#f2f6f7}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--light);font:14px/1.6 "Microsoft YaHei","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+header{background:var(--navy);color:white;padding:30px 0 24px}main,.wrap{max-width:1480px;width:94%;margin:auto}
+nav,.row,.links,.controls{display:flex;align-items:center;flex-wrap:wrap;gap:12px}nav,.row{justify-content:space-between}
+nav{color:#9ed8cf;letter-spacing:1.5px;font-size:12px}h1{font-size:clamp(23px,3vw,36px);margin:22px 0 4px;line-height:1.25}
+h2{font-size:19px;margin:0}h3{margin:0;font-size:15px}p{margin:7px 0;color:var(--sub)}header p{color:#ccdae1}
+a{color:var(--blue);text-underline-offset:4px}nav a{color:white}main{padding-bottom:48px}
+section,article{background:white;border:1px solid var(--line);border-radius:12px;margin:18px 0;padding:18px 22px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:13px;margin-top:18px}
+.stats div{padding:14px 20px;background:white;border:1px solid var(--line);border-top:3px solid var(--blue);border-radius:8px}
+.stats b{display:block;font-size:25px}.stats small{font-size:13px;color:var(--sub)}
+select,button{padding:7px 10px;border:1px solid #bacbd3;border-radius:6px;background:white;font:inherit;color:var(--ink);cursor:pointer}
+select:hover,button:hover{border-color:var(--blue)}label{font-weight:500}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right;font-size:13px}
+th,td{padding:9px 8px;border-bottom:1px solid #e7edf0}th{font-weight:500;background:var(--light);color:#496477}
+th:first-child,td:first-child{text-align:left}tbody tr{cursor:pointer}tbody tr:hover,.active{background:#e4f4f1}
+.up,.TP,.TN{color:#067566;font-weight:600}.down,.FP,.FN{color:#b03e2a;font-weight:600}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:26px;margin:14px 0 8px}
+.bar{display:grid;grid-template-columns:55px 1fr 69px;gap:10px;align-items:center;margin-top:7px;text-align:right}
+.track{height:13px;background:#edf2f4;border-radius:3px;overflow:hidden}.bar i{height:100%;display:block;background:var(--blue)}.charts>div+div i{background:#c17135}
+.strip{display:flex;width:106px;height:9px;gap:1px}.strip i:nth-child(1){background:#dea43b}.strip i:nth-child(2){background:#209784}.strip i:nth-child(3){background:#387fb4}.strip i:nth-child(4){background:#695796}.strip i:nth-child(5){background:#243b60}
+.controls{margin-top:12px;gap:10px}.controls select{max-width:100%}.tag{background:#e4f4f1;color:var(--blue);padding:3px 9px;border-radius:5px;font-size:13px;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}figure{margin:0;min-width:0}figcaption{font-weight:500;margin:7px 0}
+figure img{width:100%;border-radius:6px;cursor:zoom-in;aspect-ratio:1.6;object-fit:contain;background:#101c26;display:block}
+small{color:var(--sub);overflow-wrap:anywhere}.outcome{font-weight:600;font-size:17px}
+summary{cursor:pointer;color:var(--blue)}.legend{display:inline-block;width:100px;height:10px;background:linear-gradient(to right,#001280,blue,cyan,#fdff00,red,#800000);border-radius:3px}
+dialog{width:min(96vw,1450px);border:0;border-radius:8px;padding:10px}dialog::backdrop{background:#081621d9}
+dialog img{display:block;width:100%;max-height:85vh;object-fit:contain;background:#102231;margin-top:8px}
+[hidden]{display:none!important}@media(max-width:850px){.stats,.grid{grid-template-columns:repeat(2,1fr)}.charts{grid-template-columns:1fr}section,article{padding:13px}.stats div{padding:10px}.stats b{font-size:21px}select{font-size:13px;padding:6px}}
+</style>
+<header><div class="wrap">
+<nav><strong>SRA-DINO　/　LD　·　独立验证</strong><div class="links"><a href="index.html">实验对照</a><a href="gallery.html">热图库</a><a href="panel.csv">抽样清单</a><a href="summary.csv">汇总 CSV</a><a href="per_image.csv">逐图 CSV</a></div></nav>
+<h1 id="title">浅层加权能否改善结构缺陷定位？</h1>
+<p id="intro"></p>
+</div></header>
+<main>
+<div class="stats" id="stats"></div>
+<section id="probe">
+<div class="row"><h2>01　单层定位能力</h2><small>纯视觉 · 各组逐图像素 AP 均值 · 共用横轴</small></div>
+<div class="charts" id="bars"></div>
+<p>第 1 层是额外探针。论文的四层从第 6 层开始。按同一批图比较各层，点击条形图可查看单层结果。</p>
+</section>
+<section id="matrix">
+<div class="row"><h2>02　同图方案对照</h2><label>统计范围　<select id="scope"></select></label></div>
+<p id="paired"></p>
+<p>权重依次为 B1 / B6 / B12 / B18 / B24（%）。点击一行切换下方样本。Δ AP 按同一分支的等权对照逐图相减，单位为百分点。</p>
+<div class="scroll"><table><thead><tr><th>方案</th><th>视觉权重</th><th>图数</th><th>I-AUROC</th><th>TP / FN</th><th>FP / TN</th><th>P-AUROC</th><th>P-AP</th><th>AUPRO</th><th>逐图 AP</th><th>Δ AP</th><th>升 / 降 / 配对</th><th>图 / 像素阈值</th></tr></thead><tbody id="body"></tbody></table></div>
+<p>图像分取最大值。P-AP、P-AUROC、AUPRO@0.30 汇总当前范围全部像素，逐图 AP 仅平均 GT 有前景的图片。单一图像标签的 I-AUROC、缺少正像素的定位指标显示 N/A。</p>
+</section>
+<section>
+<div class="row"><h2 id="casesTitle">03　逐图复核</h2><strong id="count"></strong></div>
+<div class="controls">
+<label>数据集 <select id="dataset"><option value="ld">LD</option></select></label>
+<select id="subset" aria-label="展示范围"><option value="all">本次随机面板 · 全部</option><option value="sample">分层抽样图库</option></select>
+<select id="kind" aria-label="缺陷组"><option value="">所有分组</option></select>
+<select id="cat" aria-label="类别"><option value="">所有机位</option></select>
+<select id="method" aria-label="对照方案"></select>
+<select id="outcome" aria-label="结果"><option value="">全部结果</option><option>TP</option><option>FN</option><option>FP</option><option>TN</option><option value="up">定位改善</option><option value="down">定位下降</option><option value="recover">修复漏报</option><option value="lost">新增漏报</option><option value="empty">空异常标注</option></select>
+<select id="view" aria-label="显示方式"><option value="overlay">热图叠加</option><option value="heatmap">纯热图</option><option value="errors">定位误差</option></select>
+<select id="gt" aria-label="GT"><option value="boxes">原图画框</option><option value="gt">框派生掩码</option></select></div>
+<p id="legend"></p>
+<details><summary>查看抽样、阈值与评价口径</summary><div id="notes"></div></details>
+</section>
+<div id="cards"></div>
+</main>
+<dialog id="zoom"><div class="row"><strong id="caption"></strong><button id="close">关闭 ×</button></div><img id="big" alt="放大对照"></dialog>
+<script>
+const d=__DATA__,gallery=__GALLERY__, $=id=>document.getElementById(id);
+const labels={structure:"结构缺陷",appearance:"色泽 / 外观代理",normal:"正常对照",ld:"LD · 全部样本",equal:"四层等权",early:"浅层递减",front:"B6 强化",late:"深层递增"};
+const kind=k=>labels[k]||k, base=m=>m.replace(/^dual_/,""), name=m=>(m.startsWith("dual_")?"固定 T3 · ":"视觉 · ")+(labels[base(m)]||"单层 B"+base(m).slice(1));
+const types={0:"黑皮",2:"磕碰",3:"生锈",4:"油污",6:"缺料"};
+const pct=x=>x==null?"N/A":(100*x).toFixed(2)+"%",num=x=>x==null?"N/A":x.toFixed(4);
+const delta=x=>x==null?"N/A":'<span class="'+(x>1e-6?'up':x< -1e-6?'down':'')+'">'+(x>0?'+':'')+(x*100).toFixed(2)+'</span>';
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const s=d.selection,n=d.cases.length, keys=["structure","appearance","normal"];
+function option(id,value,text){$(id).add(new Option(text,value))}
+$("intro").textContent="冻结 DINOv3-L/16 · 每类最多 32 张正常参照 · 1 张整图与 4 块局部 · 抽样种子 "+s.seed+" · 正式论文结果保持封存";
+$("stats").innerHTML=[["独立面板",n+" 张"],...keys.map(k=>[kind(k),s.selected[k]||0])].map(([k,v])=>'<div><small>'+k+'</small><b>'+v+'</b></div>').join("");
+for(const k of keys)option("kind",k,kind(k));
+for(const c of new Set(d.cases.map(c=>c.category)))option("cat",c,c);
+for(const r of d.summary.filter(r=>r.method==="equal"))option("scope",r.scope+"/"+r.group,kind(r.group));
+for(const m of d.methods)option("method",m,name(m));
+$("method").value="early";
+if(gallery){$("subset").value="sample";$("matrix").hidden=$("probe").hidden=true;$("title").textContent="LD 层权重热图库";$("casesTitle").textContent="逐图复核"}
+const single=d.summary.filter(r=>r.scope==="kind"&&r.group!=="normal"&&r.method.startsWith("b"));
+const max=Math.max(.01,...single.map(r=>r.mean_AP||0));
+$("bars").innerHTML=keys.slice(0,2).map(k=>'<div><h3>'+kind(k)+'</h3>'+d.blocks.map(b=>{
+ const m="b"+b,r=single.find(v=>v.group===k&&v.method===m),value=r?.mean_AP;
+ return '<div class="bar" style="cursor:pointer" data-m="'+m+'" data-k="'+k+'">B'+b+'<div class="track"><i style="width:'+((value||0)/max*100)+'%"></i></div><b>'+pct(value)+'</b></div>'
+}).join("")+"</div>").join("");
+$("notes").innerHTML="<p>仅 LD 原测试集。结构 ID "+s.structure.join(" / ")+"，外观代理 ID "+s.appearance.join(" / ")+"。排除含 5 的干扰、未归组及混合类别。外观代理不能证明色彩或逻辑推理能力。按种子随机排序，组内优先不同采集组。计划 4 + 4 + 2，缺额从其他合格缺陷补足。候选计数 "+esc(JSON.stringify(s.eligible))+"。</p>"+
+"<p>本次统计覆盖面板全部 "+n+" 张，不能外推到 LD 全集或产线。图库按机位及图像标签分层，按文件名等距抽取 "+pct(d.sampling.fraction)+"，向上取整，实际 "+d.sampling.selected+" 张。正常对照仅作误报观察。图像标签独立于缩放掩码。GT 是矩形框代理，热图不能用于确认缺陷成因。</p>"+
+"<p>改变逐视图视觉距离的层权重，局部 Hann 回贴占 "+pct(d.high_weight)+"。固定 T3 方案沿用封存融合图与距离图之差。两条等权基线直接用封存图和阈值。其他方案在相同的 "+d.thresholds.equal.normal_images+" 张 VisA 正常 CAL 上分别标定，图像 / 像素误报预算 "+pct(d.image_fpr)+" / "+pct(d.pixel_fpr)+"，严格大于阈值。LD 实际误报率可能不同。四层等权复算最大绝对误差 "+d.max_error.toExponential(3)+"。</p><small>原预测锁 "+esc(d.parent_lock)+"<br>本次预测锁 "+esc(d.prediction_lock)+"</small>";
+function table(){
+ const method=$("method").value;
+ $("paired").innerHTML="<strong>"+name(method)+" 相对同分支等权的逐图 AP 变化</strong>　"+keys.slice(0,2).map(k=>{
+  const v=d.summary.find(r=>r.scope==="kind"&&r.group===k&&r.method===method);
+  return kind(k)+" "+delta(v.mean_delta_AP)+" 个百分点（"+v.paired+" 张）"
+ }).join("　");
+ $("body").innerHTML=d.summary.filter(r=>r.scope+"/"+r.group===$("scope").value).map(r=>{
+ const w=d.weights[base(r.method)],strip=w.map(v=>'<i style="width:'+v+'%"></i>').join("");
+ return '<tr data-m="'+r.method+'" class="'+(r.method===$("method").value?'active':'')+'"><td>'+name(r.method)+'</td><td>'+w.join(" / ")+'<div class="strip">'+strip+'</div></td>'+
+ [r.images,pct(r.I_AUROC),r.TP+" / "+r.FN,r.FP+" / "+r.TN,pct(r.P_AUROC),pct(r.P_AP),pct(r.PRO_exact),pct(r.mean_AP),delta(r.mean_delta_AP),r.improved+" / "+r.degraded+" / "+r.paired,num(r.image_threshold)+" / "+num(r.threshold)].map(x=>"<td>"+x+"</td>").join("")+"</tr>"
+ }).join("");
+}
+function show(){
+ table();
+ const m=$("method").value,view=$("view").value,gt=$("gt").value,f=$("outcome").value;
+ const rows=d.cases.filter(c=>{
+  let p=c.metrics[m];
+  return c.dataset===$("dataset").value&&(!$("kind").value||$("kind").value===c.kind)&&(!$("cat").value||c.category===$("cat").value)&&(!f||f===p.outcome||({up:p.delta_AP>1e-6,down:p.delta_AP< -1e-6,empty:p.empty_anomaly_mask,recover:p.old_outcome==="FN"&&p.outcome==="TP",lost:p.old_outcome==="TP"&&p.outcome==="FN"})[f]);
+ });
+ const selected=rows.filter(c=>$("subset").value==="all"||c.in_gallery);
+ $("count").textContent="显示 "+selected.length+" 张 · 面板匹配 "+rows.length+" / "+n;
+ $("legend").innerHTML=view==="errors"?"绿色为命中，红色为框外误报，蓝色为框内漏报。点击图片放大。":'低 <span class="legend"></span> 高　按各方案 VisA 像素阈值及固定尺度着色，颜色不代表概率。点击图片放大。';
+ $("cards").innerHTML=selected.map((c,i)=>{
+ const p=c.metrics[m],a=c.metrics[p.reference],files=c.files;
+ const fig=(src,title,desc)=>'<figure><figcaption>'+title+'</figcaption><img loading="lazy" alt="'+esc(title)+'" src="'+esc(src)+'"><small>'+desc+'</small></figure>';
+ const detail=v=>'<b class="'+v.outcome+'">'+v.outcome+'</b>　分数 '+num(v.score)+' / 阈值 '+num(v.image_threshold)+'<br>AP '+pct(v.P_AP)+'　Dice '+pct(v.dice)+'　框外误报 '+pct(v.background_fpr);
+ const categories=c.classes.split(" / ").map(v=>(types[v.split(" ")[0]]||"")+" "+esc(v)).join(" / ");
+ return '<article><div class="row"><h3><span class="tag">'+kind(c.kind)+'</span>　'+esc(c.category)+'　'+(c.classes?categories:"无缺陷框")+'</h3><div class="outcome">'+a.outcome+' → '+p.outcome+'　Δ AP '+delta(p.delta_AP)+'</div></div><small>'+esc(c.filename)+'</small><div class="grid">'+
+ fig(files.original,"原图",esc(c.origin))+fig(files[gt],"GT · 框派生",p.empty_anomaly_mask?"异常图 · 空像素标注":"框占比 "+pct(p.gt_fraction))+
+ fig(files[p.reference][view],name(p.reference),detail(a))+fig(files[m][view],name(m),detail(p))+'</div></article>'
+ }).join("")||"<p>没有匹配图片。可切换到全部面板或改变筛选条件。</p>";
+}
+document.querySelectorAll("select").forEach(el=>el.onchange=show);
+document.addEventListener("click",e=>{
+ const row=e.target.closest("[data-m]");
+ if(row){$("method").value=row.dataset.m;if(row.dataset.k){$("kind").value=row.dataset.k;$("cat").value=$("outcome").value="";$("subset").value="all";$("scope").value="kind/"+row.dataset.k}show()}
+ if(e.target.matches("figure img")){$("big").src=e.target.src;$("caption").textContent=e.target.alt;$("zoom").showModal()}
+});
+$("close").onclick=()=>$("zoom").close();
+show();
+</script>
+</html>
