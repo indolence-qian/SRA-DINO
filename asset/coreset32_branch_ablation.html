@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>视觉距离与双残差 · 分支贡献分析</title>
+<style>
+:root{--ink:#12273b;--dim:#52667a;--line:#d8e2ea;--v:#116a9a;--t:#bd5317;--accent:#007760}
+*{box-sizing:border-box}body{margin:0;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background:#f2f5f7;font-variant-numeric:tabular-nums}
+main,header>div,.nav{max-width:1490px;margin:auto;padding:0 3%}header{padding:30px 0 25px;background:#122b42;color:white}header p{color:#d9e5ef}h1{font-size:clamp(23px,3vw,34px);line-height:1.4;margin:5px 0 10px;letter-spacing:.02em}
+.eyebrow{font-size:12px;letter-spacing:.13em;font-weight:700;color:#80dbca}h2{font-size:20px;margin:0 0 10px}h3{font-size:16px;margin:16px 0 7px}p{margin:6px 0;color:var(--dim)}.small,small,figcaption{font-size:13px;color:var(--dim)}.navWrap{background:white;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:4}
+.nav,.row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.nav{min-height:60px;padding-block:9px}.nav a,a{color:#075e85;text-underline-offset:3px}a:hover{text-decoration-thickness:2px}
+button,select,input{border:1px solid #bfceda;border-radius:6px;padding:8px 12px;max-width:100%;background:#fff;color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
+input{cursor:text}button:hover,button.active{background:#0b526d;color:white;border-color:#0b526d}button:disabled{opacity:.45;cursor:default}label{font-size:14px;color:var(--dim)}section,details{margin:20px 0;padding:22px;background:white;border:1px solid var(--line);border-radius:12px;scroll-margin-top:90px}
+summary{font-weight:bold;cursor:pointer}.cards,.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:14px 0}.card{border:1px solid var(--line);padding:14px;border-radius:8px}.card strong{display:block;font-size:24px;font-weight:650;line-height:1.5}
+.note{padding:11px 14px;border-left:4px solid #188779;background:#ecf8f5;color:#214b4d;margin:10px 0}.warn{border-color:#c57514;background:#fff5e5;color:#7a4304}.bar{width:100%;height:12px;border-radius:4px;display:flex;overflow:hidden;background:#e4ebf1;margin:7px 0}.bar i{background:var(--v)}.bar b{background:var(--t)}.v{color:var(--v)}.t{color:var(--t)}.good{color:#007451}.bad{color:#b83424}.muted{color:var(--dim)}
+.scroll{overflow:auto;max-height:520px;margin:10px 0}table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;white-space:nowrap;text-align:right}th,td{padding:9px 10px;border-bottom:1px solid var(--line)}th{background:#edf3f7;position:sticky;top:0;z-index:1;color:#36546c}th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:#f4f8fa;font-weight:600}th:first-child{z-index:2}tr.highlight td{background:#e7f6f1}tr:hover td{background:#edf6fd}td .bar{width:145px;display:inline-flex;vertical-align:middle;margin:0}.push{margin-left:auto}
+figure{margin:0;min-width:0}figure b{display:block;margin-bottom:5px;font-size:14px}.media{position:relative;background:#eaf0f4;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:6px}
+.media img,.media canvas{display:block;width:100%;height:auto;cursor:zoom-in}.media canvas{cursor:crosshair}.media img.layer{position:absolute;inset:0;height:100%}
+figcaption{margin-top:5px}.ramp{display:inline-block;width:130px;height:10px;background:linear-gradient(to right,#000080,#004aff,#00ffff,#fdff00,#ff4500,#800000);border-radius:4px;margin:0 6px}.ratio{background:linear-gradient(to right,#0e2540,#09b298,#ffe072)}
+#sampleName{overflow-wrap:anywhere}.pager{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:14px}#sample{min-width:110px;max-width:60%;flex:1}
+dialog{border:0;border-radius:12px;width:min(92vw,1200px);max-height:95vh;padding:18px}dialog::backdrop{background:#06192ed4}dialog img{display:block;max-width:100%;max-height:80vh;margin:auto}.exports a{margin-right:18px;display:inline-block}code{overflow-wrap:anywhere}
+@media(max-width:920px){.cards,.figs{grid-template-columns:repeat(2,minmax(0,1fr))}.navWrap{position:static}section,details{padding:14px}.nav .push{margin-left:0}td:first-child,th:first-child{max-width:180px;white-space:normal;min-width:95px}}
+@media(max-width:560px){.cards{grid-template-columns:1fr}.figs{gap:9px}figure b{font-size:13px}.card strong{font-size:20px}.push{margin:0}#sample{max-width:100%;flex-basis:100%}}
+</style></head><body>
+<header><div><div class="eyebrow">SRA-DINO　 /　 CORESET 32　 /　 分支消融实验</div>
+<h1>视觉距离与双残差的独立表现及融合贡献</h1>
+<p>视觉距离衡量待测特征偏离正常参照的程度。双残差衡量这种偏离与异常文本方向的吻合程度。两条分支使用同一份视觉残差。</p>
+</div></header>
+<div class="navWrap"><div class="nav"><span id="tabs" class="row"></span><label>类别 <select id="category"></select></label>
+<a href="#overview" class="push">分支贡献</a><a href="#performance">检测与定位</a><a href="#sweep">权重扫描</a><a href="#gallery">逐图对照</a></div></div>
+<main>
+<section id="overview"><h2 id="scope"></h2><p id="meta"></p><div id="warnings"></div>
+<div id="cards" class="cards"></div><div id="reading" class="note"></div>
+<h3>原方案各区域的得分构成</h3>
+<p>每个视图先计算 <b>视觉距离 ＋ 0.10 × 双残差正响应</b>，再按整图 75%、局部图 25% 合并。0.10 是分数乘数，实际占比由各位置的两项得分决定。</p>
+<div id="regions"></div>
+<p class="small">区域占比为该分支在区域内的分数总和除以对应融合分数总和。最高分位置每张图只取同一个融合峰值点。无对应像素或总分为零时不计算。背景包含正常图及标注外区域。</p>
+</section>
+<section id="performance"><h2>单独使用与原方案融合</h2>
+<p>图像检测判断整张图有无异常，定位评价异常区域与标注的重合程度。各方法独立采用源域阈值，误报与漏报均按图片数统计。</p>
+<div id="metrics"></div>
+<h3>加入另一条分支后，哪些结果发生变化</h3><div id="deltas"></div>
+<p class="small">变化量为原方案融合减去单分支，单位为百分点。对照“逐视图取正”可观察去掉距离项后的表现。“保留正负”还包含原方案截去的信息。分数占比与指标增益分别解读。</p>
+<h3>各类别明细</h3><label>评价方案 <select id="categoryMethod"></select></label><div id="byCategory"></div>
+<p class="small">数据集排序和定位指标为有效类别宏平均，图像误报与漏报为合计。单一图像标签无法计算图像 AUROC。Dice 为有标注前景的异常图平均重合度。小区域按八连通计算，面积 ≤ 评价网格的 0.1%，覆盖 ≥ 10% 记为命中。</p>
+</section>
+<section id="sweep"><h2>两条分支使用不同比例后的表现</h2>
+<p>先用 VisA 正常校准集的中位数与四分位距统一量纲，再组合距离分和保留正负的双残差分。表中比例是实验设定，原方案的取正加法单独评价。源域标记由 VisA 验证集确定。</p>
+<div id="scan"></div><p id="scanNote" class="small"></p></section>
+<section id="gallery"><h2>逐图检测与定位对照</h2>
+<p id="sampling"></p>
+<div class="row"><label>筛选依据 <select id="method"></select></label><label>样本表现 <select id="filter"></select></label>
+<input id="search" aria-label="检索文件名" placeholder="检索文件名"><button id="reset">重置筛选</button></div>
+<div class="pager"><button id="prev">上一张</button><select id="sample" aria-label="样本"></select><button id="next">下一张</button><span id="counter" class="small"></span></div>
+<div id="detail"></div>
+</section>
+<details><summary>评价口径、阈值与复核记录</summary><div id="protocol"></div></details>
+<section class="exports"><h2>全量数据与复核文件</h2>
+<a href="summary.csv">数据集汇总</a><a href="per_category.csv">分类别指标</a><a href="per_image.csv">逐图判定</a>
+<a href="contributions.csv">各区域得分占比</a><a href="per_image_contributions.csv">逐图占比</a><a href="protocol.json">参数与抽样清单</a>
+<p class="small">本报告可离线使用。请保留解压后的目录结构，图像及分数仅用于分析模型响应，无法单凭热图确定真实缺陷原因。</p></section>
+</main>
+<dialog id="zoom"><div class="row"><b id="zoomTitle"></b><button class="push" onclick="this.closest('dialog').close()">关闭</button></div><img id="zoomImage" alt="放大查看"></dialog>
+<script src="results.js"></script><script>
+"use strict";
+const $=id=>document.getElementById(id), R=report, S=R.source, names=R.names, dsNames={mvtec:"MVTec AD",btad:"BTAD",mpdd:"MPDD",ld:"LD"};
+const esc=x=>String(x).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fixed=(x,n=2)=>x==null?"不适用":x.toFixed(n), pct=x=>x==null?"不适用":fixed(100*x)+"%", pp=x=>x==null?"不适用":(x>0?"+":"")+fixed(100*x,3);
+const options=o=>Object.entries(o).map(([k,v])=>`<option value="${esc(k)}">${esc(v)}</option>`).join("");
+const table=(heads,rows,light=-1)=>`<div class="scroll"><table><thead><tr>${heads.map(h=>"<th>"+h+"</th>").join("")}</tr></thead><tbody>${rows.map((r,i)=>`<tr class="${i===light?'highlight':''}">${r.map(x=>"<td>"+x+"</td>").join("")}</tr>`).join("")}</tbody></table></div>`;
+const outcome={TP:"检出异常",TN:"正确判为正常",FP:"误报",FN:"漏报"};
+const regionNames={all:"整图",gt:"标注区域",background:"背景",small:"小标注区域",peak:"融合最高分位置",false_region:"误报像素",detected:"正确定位像素"};
+const core=["distance","signed","positive","fusion"], metrics=["I_AUROC","P_AUROC","P_AP","PRO_exact","mean_dice"];
+const headers=["图像 AUROC","像素 AUROC","像素 AP","AUPRO@0.30","Dice"];
+let ds="ld",cat="",current=[],chosen=[],position=0,activeId="",shareScript=null;
+const base=c=>"images/"+c.id+"/";
+const bar=x=>x==null?"—":`<div class="bar"><i style="width:${100*(1-x)}%"></i><b style="width:${100*x}%"></b></div>`;
+const fraction=q=>q.distance+q.text>0?q.text/(q.distance+q.text):null;
+const find=m=>(cat?R.points:R.summary).find(p=>p.dataset===ds&&(!cat||p.category===cat)&&p.method===m);
+const delta=(a,b,k)=>a[k]==null||b[k]==null?null:a[k]-b[k];
+function shareTable(sh){
+ return table(["统计区域","位置数","视觉距离占比","双残差占比","<span class='v'>视觉距离</span> / <span class='t'>双残差</span>"],Object.entries(regionNames).map(([k,title])=>{
+ const q=sh[k], x=fraction(q);return [title,q.pixels.toLocaleString(),pct(x==null?null:1-x),pct(x),bar(x)]}))
+}
+function scoreRow(p,title){return [title,p.images,...metrics.map(k=>pct(p[k])),p.FP,p.FN,pct(p.image_recall),pct(p.pixel_recall_source_threshold),pct(p.background_FPR_source_threshold),p.small_components? p.small_hits_source_threshold+" / "+p.small_components:"不适用"]}
+const perfHeads=["方案","图片数",...headers,"误报","漏报","图像召回","像素召回","背景误报率","小区域命中"];
+function categoryTable(){
+ const m=$("categoryMethod").value;
+ $("byCategory").innerHTML=table(["类别",...perfHeads.slice(1)],R.points.filter(p=>p.dataset===ds&&p.method===m&&(!cat||cat===p.category)).map(p=>scoreRow(p,esc(p.category))))
+}
+function dataset(key){
+ ds=key;cat="";
+ $("tabs").innerHTML=Object.entries(dsNames).map(([k,name])=>`<button data-ds="${k}" class="${k===ds?'active':''}">${name}</button>`).join("");
+ $("tabs").querySelectorAll("button").forEach(b=>b.onclick=()=>dataset(b.dataset.ds));
+ const cats=[...new Set(R.cases.filter(c=>c.dataset===ds).map(c=>c.category))].sort();
+ $("category").innerHTML='<option value="">全部类别</option>'+cats.map(c=>`<option>${esc(c)}</option>`).join("");
+ refresh()
+}
+function refresh(){
+ cat=$("category").value;
+ current=R.cases.filter(c=>c.dataset===ds&&(!cat||c.category===cat));
+ const f=find("fusion"),d=find("distance"),p=find("positive"),sh=Object.fromEntries(R.shares.filter(r=>r.dataset===ds&&r.category===cat).map(r=>[r.region,r]));
+ $("scope").textContent=dsNames[ds]+"　/　"+(cat||"全部类别")+"　·　原方案分支贡献";
+ $("meta").textContent=`全量评价 ${current.length} 张，正常 ${f.normal_images} 张，异常 ${f.abnormal_images} 张。图像 AUROC 可计算类别 ${cat?Number(f.I_AUROC!=null):f.I_AUROC_valid_categories} / ${cat?1:f.categories}。`;
+ const warns=[];
+ if(ds==="ld")warns.push("LD 使用矩形框生成的标注，定位结果反映与矩形区域的重合程度。");
+ if(f.empty_masks)warns.push(`${f.empty_masks} 张异常图的像素标注为空，保留异常图像标签，无正定位像素。`);
+ const single=R.points.filter(r=>r.dataset===ds&&(!cat||cat===r.category)&&r.method==="fusion"&&r.I_AUROC==null);
+ if(single.length)warns.push(single.map(r=>esc(r.category)).join("、")+" 仅有一种图像标签，图像 AUROC 不适用。");
+ const maxDrift=Math.max(...current.map(c=>Math.max(c.replay.distance,c.replay.increment)));
+ if(maxDrift>1e-4)warns.push("补算分数与原预测存在差异，最大绝对差为 "+maxDrift.toPrecision(4)+"。原方案占比使用锁定预测，补算分支的独立表现请结合差异复核。");
+ $("warnings").innerHTML=warns.length?'<div class="note warn">'+warns.join(" ")+'</div>':"";
+ $("cards").innerHTML=["gt","peak","background","small"].map(k=>{
+ const x=fraction(sh[k]);return `<div class="card"><b>${regionNames[k]}</b><strong class="t">${pct(x)}</strong><span class="small">双残差得分占比</span>${bar(x)}<span class="v">视觉距离　${pct(x==null?null:1-x)}</span></div>`}).join("");
+ const gt=fraction(sh.gt);
+ $("reading").textContent=(gt==null?"标注区域没有可计算的得分。":`标注区域内，${gt===.5?"两条分支得分相同":gt>.5?"双残差得分占比较高":"视觉距离得分占比较高"}。`)+
+ `相对仅视觉距离，原方案的像素 AP 变化为 ${pp(delta(f,d,"P_AP"))}，相对仅双残差正响应为 ${pp(delta(f,p,"P_AP"))}（单位为百分点）。`;
+ $("regions").innerHTML=shareTable(sh);
+ $("metrics").innerHTML=table(perfHeads,core.map(m=>scoreRow(find(m),names[m])),3);
+ $("deltas").innerHTML=table(["对照方案",...headers,"挽回漏报","新增漏报","消除误报","新增误报"],core.slice(0,3).map(m=>{
+ const change=(a,b)=>current.filter(c=>c.metrics[m].outcome===a&&c.metrics.fusion.outcome===b).length;
+ return [names[m],...metrics.map(k=>pp(delta(f,find(m),k))),change("FN","TP"),change("TP","FN"),change("FP","TN"),change("TN","FP")]}));
+ categoryTable();
+ const order=Object.keys(R.ratios);
+ $("scan").innerHTML=table(["距离 / 双残差","源域验证得分",...headers,"误报","漏报"],order.map(m=>{
+ const r=find(m);return [(100-R.ratios[m])+"% / "+R.ratios[m]+"%"+(m===S.selected?"　源域选定":""),pct(S.val[m].quality),...metrics.map(k=>pct(r[k])),r.FP,r.FN]}),order.indexOf(S.selected));
+ $("scanNote").textContent=`源域验证得分为像素 AP 与 AUPRO 的均值，验证网格为 ${S.val_size} × ${S.val_size}。目标域按 ${R.size} × ${R.size} 评价，未用于选取比例。`;
+ $("sampling").textContent=`当前范围展示 ${current.filter(c=>c.gallery).length} / ${current.length} 张。按数据集、类别及图像标签分层，按文件名等距抽取 ${pct(R.sampling.fraction)}，各层向上取整。上方指标覆盖全量图片。`;
+ resetFilters()
+}
+
+const filters={all:"全部样本",normal:"正常图",anomaly:"异常图",correct:"图像判断正确",wrong:"图像判断错误",FP:"误报",FN:"漏报",TP:"检出异常",TN:"正确判为正常",high:"定位重合度 ≥ 50%",low:"定位重合度 < 10%",empty:"异常图标注为空",winD:"仅距离判断正确",winT:"仅双残差取正判断正确",both:"两条分支均正确",neither:"两条分支均错误",fixed:"融合纠正距离判断",lost:"融合引入判断错误",improved:"融合定位改善",worse:"融合定位下降",dominant:"标注区域双残差占比 > 50%",peak:"融合峰值双残差占比 > 50%"};
+function match(c){
+ const m=c.metrics[$("method").value],f=c.metrics.fusion,d=c.metrics.distance,t=c.metrics.positive,ok=q=>q.outcome.startsWith("T");
+ const flags={all:true,normal:!c.label,anomaly:c.label,correct:ok(m),wrong:!ok(m),high:m.dice!=null&&m.dice>=.5,low:m.dice!=null&&m.dice<.1,empty:m.empty_anomaly_mask,winD:ok(d)&&!ok(t),winT:!ok(d)&&ok(t),both:ok(d)&&ok(t),neither:!ok(d)&&!ok(t),fixed:!ok(d)&&ok(f),lost:ok(d)&&!ok(f),improved:f.dice!=null&&f.dice>d.dice,worse:f.dice!=null&&f.dice<d.dice,dominant:fraction(c.share.gt)>.5,peak:fraction(c.share.peak)>.5};
+ const k=$("filter").value;
+ return (k===m.outcome||flags[k])&&c.filename.toLowerCase().includes($("search").value.trim().toLowerCase())
+}
+function resetFilters(){$("method").value="fusion";$("filter").value="all";$("search").value=""; filterCases()}
+function filterCases(){
+ const matching=current.filter(match);
+ chosen=matching.filter(c=>c.gallery);
+ $("sample").innerHTML=chosen.map((c,i)=>`<option value="${i}">${esc(c.category)} · ${esc(c.filename)}</option>`).join("");
+ $("counter").textContent=`全量符合 ${matching.length} 张，图库符合 ${chosen.length} 张`;
+ show(0)
+}
+function show(i){
+ position=i;activeId="";
+ if(shareScript){shareScript.remove();shareScript=null}
+ $("sample").selectedIndex=i;
+ $("prev").disabled=i<=0;$("next").disabled=i>=chosen.length-1;
+ if(!chosen.length){$("detail").innerHTML='<div class="note">当前图库没有符合条件的样本。全量逐图结果可通过下方 CSV 复核。</div>';return}
+ const c=chosen[i],prefix=base(c),f=c.metrics.fusion;
+ activeId=c.id;
+ function fig(title,key,caption="",layer=false){
+ const path=prefix+key+(key==="gt"?".png":".jpg");
+ return `<figure><b>${title}</b><div class="media">${layer?'<img alt="原图" src="'+prefix+'original.jpg">':""}<img alt="${title}" src="${path}" class="${layer?'layer':''}"></div><figcaption>${caption}</figcaption></figure>`
+ }
+ const ratioFig=(id,title)=>`<figure><b>${title}</b><div class="media"><canvas width="${R.size}" height="${R.size}" id="${id}" aria-label="${title}"></canvas></div></figure>`;
+ const caption=m=>outcome[c.metrics[m].outcome]+"　Dice "+pct(c.metrics[m].dice);
+ const hot=fig("视觉距离热图","distance",caption("distance"),true)+fig("双残差热图 · 逐视图取正","positive",caption("positive"),true)+fig("原方案融合热图","fusion",caption("fusion"),true)+fig("双残差实际加分","increment","与视觉距离、原方案融合共用色标",true);
+ $("detail").innerHTML=`<h3 id="sampleName">${i+1} / ${chosen.length}　${esc(c.category)} · ${esc(c.filename)}</h3>
+ <p>数据集标签为<b>${c.label?"异常":"正常"}</b>。原方案${outcome[f.outcome]}。${f.empty_anomaly_mask?"异常图像的像素标注为空，Dice 不适用。":!c.label?"正常图无标注区域，局部高响应可产生背景误报。":""}${ds==="ld"?"LD 白色区域为标注框覆盖范围。":""}</p>
+ <div class="figs">${fig("原图","original")}${fig("标注区域","gt","白色为标注前景")}${fig("双残差 · 保留正负响应","signed","蓝色为负，绿色接近零，红色为正",true)}<div class="card"><b>融合最高分位置</b><strong class="t">${pct(fraction(c.share.peak))}</strong>双残差占比${bar(fraction(c.share.peak))}<span class="v">视觉距离分 ${fixed(c.share.peak.distance,5)}</span><br><span class="t">双残差加分 ${fixed(c.share.peak.text,5)}</span><p>融合分 ${fixed(f.score,5)}</p></div></div>
+ <div class="row"><b>分支与融合热图</b><label class="row push">热图不透明度 <input id="opacity" type="range" min="0" max="100" value="100"></label></div>
+ <div class="figs">${hot}</div>
+ <p class="small">低<span class="ramp"></span>高　视觉距离、融合与实际加分统一显示 0 至 ${fixed(1.5*S.thresholds.fusion.pixel,4)}。双残差取正单独显示 0 至 ${fixed(Math.max(1e-6,1.5*S.thresholds.positive.pixel,S.scales.signed.scale),4)}，保留正负响应显示 ±${fixed(3*S.scales.signed.scale,4)}。超出范围的值按端点着色。点击图片可放大原始图层。</p>
+ <h3>原方案中两条分支各占多少</h3>
+ <div class="figs">${ratioFig("visualMap","视觉距离得分占比")}${ratioFig("textMap","双残差得分占比")}${fig("原方案定位误差","fusion_error","绿为重合，红为误报，蓝为漏检")}<div class="card"><b>同一位置的得分占比</b><p id="pointer">在任一占比图上移动鼠标或点按</p><div id="hoverBar"></div><p class="small">低<span class="ramp ratio"></span>高<br>灰色表示总分为零，读数保留至 0.01 个百分点。</p></div></div>
+ <label>占比图色标 <select id="ratioScale"><option value="1">两图均为 0% 至 100%</option><option value="0.1">放大双残差 0% 至 10%，视觉距离 90% 至 100%</option><option value="0.01">放大双残差 0% 至 1%，视觉距离 99% 至 100%</option></select></label>
+ <span class="small">放大仅影响着色，超出范围的值按端点显示，百分比读数保持原值。</span>
+ ${shareTable(c.share)}
+ <h3>改变配比后的热图</h3><div class="row"><label>视觉距离 / 双残差 <select id="mix"></select></label><span id="mixDetail"></span></div>
+ <div id="mixFigures" class="figs"></div>
+ <p class="small">中间五档使用统一的标准化色标（−6 到 6），两端使用相应单分支的原始色标。位置误差图使用各自的源域像素阈值。</p>
+ <h3>当前图片的全方案判定</h3>${table(["方案","图像判定","最高分","图像阈值","像素阈值","Dice","标注覆盖率","背景误报率"],Object.entries(names).map(([m,title])=>{
+ const q=c.metrics[m];return [title,'<span class="'+(q.outcome[0]==="T"?"good":"bad")+'">'+outcome[q.outcome]+'</span>',fixed(q.score,5),fixed(q.image_threshold,5),fixed(q.pixel_threshold,5),pct(q.dice),pct(q.recall),pct(q.background_fpr)]}),3)}`;
+ $("mix").innerHTML=options(Object.fromEntries(Object.entries(R.ratios).map(([m,w])=>[m,(100-w)+"% / "+w+"%"+(m===S.selected?"（源域选定）":"")])));
+ $("mix").value=S.selected;
+ function mix(){
+ const m=$("mix").value;
+ $("mixDetail").textContent=caption(m);
+ $("mixFigures").innerHTML=fig(names[m],m,"所选方案热图",true)+["distance","positive","signed"].map(k=>fig(names[k]+" · 定位误差",k+"_error")).join("");
+ applyOpacity()
+ }
+ function applyOpacity(){document.querySelectorAll("img.layer").forEach(im=>im.style.opacity=$("opacity").value/100)}
+ $("mix").onchange=mix;mix();$("opacity").oninput=applyOpacity;
+ shareScript=document.createElement("script");shareScript.src=prefix+"share.js";
+ shareScript.onerror=()=>{if(activeId===c.id)$("pointer").textContent="占比数据未加载，请检查是否完整解压。"};
+ document.body.appendChild(shareScript)
+}
+function branchShare(id,encoded){
+ if(activeId!==id)return;
+ const bytes=atob(encoded),n=R.size,values=new Uint16Array(n*n);
+ for(let i=0;i<values.length;i++)values[i]=bytes.charCodeAt(i*2)+256*bytes.charCodeAt(i*2+1);
+ const src=document.querySelector("#detail img");
+ function geometry(){if(activeId!==id)return;for(const key of ["visualMap","textMap"]){$(key).style.aspectRatio=src.naturalWidth+"/"+src.naturalHeight}}
+ if(src.complete)geometry();else src.addEventListener("load",geometry);
+ function hover(e){
+ const r=e.currentTarget.getBoundingClientRect(),idx=v=>Math.min(n-1,Math.max(0,Math.floor(n*v))),x=idx((e.clientX-r.left)/r.width),y=idx((e.clientY-r.top)/r.height);
+ const v=values[y*n+x],t=v===65535?null:v/10000;
+ $("pointer").innerHTML=`网格位置 (${x}, ${y})<br><span class="v">视觉距离 ${pct(t==null?null:1-t)}</span><br><span class="t">双残差 ${pct(t)}</span>`;
+ $("hoverBar").innerHTML=bar(t)
+ }
+ function draw(){
+ const limit=Number($("ratioScale").value);
+ $("visualMap").closest("figure").querySelector("b").textContent="视觉距离占比 · "+Math.round(100*(1-limit))+"% 至 100%";
+ $("textMap").closest("figure").querySelector("b").textContent="双残差占比 · 0% 至 "+Math.round(100*limit)+"%";
+ for(const key of ["visualMap","textMap"]){
+ const cv=$(key),ctx=cv.getContext("2d"),im=ctx.createImageData(n,n),colors=[[14,37,64],[9,178,152],[255,224,114]];
+ for(let i=0;i<values.length;i++){
+ const t=values[i]/10000,u=Math.min(1,t/limit),x=key==="textMap"?u:1-u,k=x<.5?0:1,y=2*x-k;
+ for(let j=0;j<3;j++)im.data[4*i+j]=t>1?165:colors[k][j]*(1-y)+colors[k+1][j]*y;
+ im.data[4*i+3]=255
+ }
+ ctx.putImageData(im,0,0);cv.onpointermove=hover;cv.onpointerdown=hover;
+ }
+ }
+ $("ratioScale").onchange=draw;draw()
+}
+$("categoryMethod").innerHTML=$("method").innerHTML=options(names);$("categoryMethod").value="fusion";$("categoryMethod").onchange=categoryTable;
+$("filter").innerHTML=options(filters);$("category").onchange=refresh;$("method").onchange=$("filter").onchange=filterCases;
+$("search").oninput=filterCases;$("reset").onclick=resetFilters;$("sample").onchange=()=>show(Number($("sample").value));$("prev").onclick=()=>show(position-1);$("next").onclick=()=>show(position+1);
+$("detail").onclick=e=>{if(e.target.tagName==="IMG"){$("zoomImage").src=e.target.src;$("zoomTitle").textContent=e.target.alt;$("zoom").showModal()}};
+$("protocol").innerHTML=`<p>沿用第 ${S.epoch} 轮源域视觉文本对齐快照及原正常参照库。原视觉距离与融合直接复用封存预测。实际双残差加分按同一位置的融合分减去视觉距离分计算，微小负舍入误差归零。保留正负及逐视图取正的独立分支由原模型补算。</p>
+<p>使用 VisA 校准集 ${S.n_cal} 张正常图和验证集 ${S.n_val} 张图。图像分为最大像素分。图像与像素分别按严格大于阈值判定，源域正常误报预算为 ${pct(S.image_fpr)} 和 ${pct(S.pixel_fpr)}。目标域实际误报率可能不同。区域占比按全精度预测计算，图片缩放仅影响展示。</p>
+${table(["方案","图像阈值","像素阈值","源域验证像素 AP","源域验证 AUPRO"],Object.keys(names).map(m=>[names[m],fixed(S.thresholds[m].image,6),fixed(S.thresholds[m].pixel,6),pct(S.val[m]?.P_AP),pct(S.val[m]?.PRO_exact)]))}
+<p>四个数据集补算核验的最大绝对差为视觉距离 ${Math.max(...R.cases.map(c=>c.replay.distance)).toPrecision(5)}，双残差加分 ${Math.max(...R.cases.map(c=>c.replay.increment)).toPrecision(5)}。单次固定划分的结果不能说明统计显著性。</p>
+<p>原始预测锁 <code>${S.original_lock}</code><br>分支预测锁 <code>${S.branch_lock}</code></p>`;
+dataset("ld");
+</script></body></html>
