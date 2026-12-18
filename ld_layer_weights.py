@@ -209,8 +209,6 @@ def compute(args, cfg, decision, lock, lock_sha, cal, panel, identity):
 
 
 def run(args):
-    from build_ld_layer_weights_report import build_report
-
     work, root = args.work_dir, args.final_dir
     for parent in [root, args.ld_root, args.layer_report_dir]:
         if parent and (work.is_relative_to(parent) or parent.is_relative_to(work)):
@@ -225,7 +223,14 @@ def run(args):
     if (len(cal) != len(cal_ids) or len(cal) != decision["thresholds"]["full_hr"]["normal_images"]
             or any(r["dataset"] != "visa" or r["mask_path"] or r["partition"] != "train" for r in cal)):
         raise ValueError("Missing or invalid VisA normal CAL")
+    print(f"Checking LD against {root / 'manifest.json'} (paper lock {lock_sha[:12]})", flush=True)
     panel, audit = select_panel(args.ld_root, targets, args.seed, args.structure_ids, args.appearance_ids)
+    print(f"LD preflight passed: {audit['selected']} | seed={args.seed}", flush=True)
+    if args.mode == "check":
+        for row in panel:
+            print(f"{row['kind']} | {row['category']} | {row['filename']} | {row['names']}", flush=True)
+        return
+    from build_ld_layer_weights_report import build_report
     code = ["ld_layer_weights.py", "tools/ld_layer_study.py", "build_ld_dino_layers.py",
             "build_coreset32_ld_report.py", "tools/prepare_ld_dataset.py", *core.CODE]
     plan = dict(protocol=PROTOCOL, parent_lock=lock_sha, panel=panel, selection=audit, weights=WEIGHTS,
@@ -256,7 +261,7 @@ def arguments():
     for key in ("work-dir", "final-dir", "ld-root", "dino-repo-dir", "dino-weights"):
         p.add_argument("--" + key, type=lambda s: Path(s).resolve(), required=True)
     p.add_argument("--layer-report-dir", type=lambda s: Path(s).resolve())
-    p.add_argument("--mode", choices=("run", "report"), default="run")
+    p.add_argument("--mode", choices=("run", "report", "check"), default="run")
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--sample-fraction", type=float, default=.1)

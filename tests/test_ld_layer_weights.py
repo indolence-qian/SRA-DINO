@@ -1,5 +1,7 @@
 import hashlib
+import io
 import json
+from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -13,8 +15,8 @@ import torch
 
 import ld_layer_weights as pilot
 import build_ld_layer_weights_report as reports
-from tools.ld_layer_study import (BLOCKS, METHODS, WEIGHTS, classify, comparisons, sample,
-                                  thresholds, weighted_maps)
+from tools.ld_layer_study import (BLOCKS, METHODS, WEIGHTS, classify, comparisons, match_test_images,
+                                  sample, select_panel, thresholds, weighted_maps)
 from tools.prepare_ld_dataset import box_mask, read_boxes
 from tools.residual_text_runtime import make_record
 from tools.residual_text import image_geometry
@@ -140,6 +142,62 @@ class LayerStudy(unittest.TestCase):
         with self.assertRaises(ValueError):
             sample(rows[:12], 42)
 
+    def test_file_identity_is_stable_across_rgb_metadata_and_label_encoding(self):
+        with TemporaryDirectory() as temp:
+            args = fixture(Path(temp))
+            manifest = args.ld_root / "manifest.json"
+            rows = heat.read_json(manifest)
+            targets = heat.read_json(args.final_dir / "manifest.json")
+            params = args.ld_root, targets, args.seed, args.structure_ids, args.appearance_ids
+            expected, audit = select_panel(*params)
+            self.assertEqual(audit["rgb_differences"], [])
+            rows[0]["rgb_sha256"] = "a" * 64
+            for row in rows:
+                row["is_anomaly"] = str(row["is_anomaly"])
+            heat.write_json(manifest, rows[::-1])
+            panel, audit = select_panel(*params)
+            self.assertEqual(expected, panel)
+            self.assertEqual(audit["verified_files"], len(rows))
+            self.assertEqual(len(audit["rgb_differences"]), 1)
+            self.assertEqual(audit["rgb_differences"][0]["image_sha"], rows[0]["image_sha256"])
+            args.mode, args.device = "check", "cuda:0"
+            sha = heat.sha256(args.final_dir / "predictions_lock.json")
+            output = io.StringIO()
+            with patch.object(pilot.paper, "PAPER_LOCK", sha), redirect_stdout(output), \
+                    patch.object(pilot, "compute", side_effect=AssertionError("unexpected inference")):
+                pilot.run(args)
+            self.assertIn("LD preflight passed", output.getvalue())
+            self.assertIn("RGB metadata differences=1", output.getvalue())
+            self.assertFalse(args.work_dir.exists())
+
+    def test_cohort_failure_identifies_field_and_rejects_replaced_bytes(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            path = root / "original.jpg"
+            Image.new("RGB", (32, 24), "white").save(path)
+            target = make_record("ld", "gear_teeth", path, None, "eval")
+            item = dict(split="test", category=target["category"], image_path=path.name,
+                        image_sha256=target["image_sha"], rgb_sha256=target["rgb_sha"],
+                        native_size=[32, 24], mask_path=None, is_anomaly=0)
+            for field, value in (("category", "wrong"), ("native_size", [24, 32]), ("is_anomaly", 1),
+                                 ("mask_path", "unexpected.png"), ("image_sha256", "b" * 64)):
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, field + ".*original.jpg"):
+                    match_test_images(root, [target], [{**item, field: value}])
+            with self.assertRaisesRegex(ValueError, "Duplicate LD test image"):
+                match_test_images(root, [target], [item, item])
+            with self.assertRaisesRegex(ValueError, "Incomplete LD TEST.*original.jpg"):
+                match_test_images(root, [target], [])
+            with self.assertRaisesRegex(ValueError, "unique image_sha"):
+                match_test_images(root, [target, target], [item])
+            # Even if a replacement has the same filename, dimensions and copied RGB metadata,
+            # it must match both the exported manifest and the locked paper digest.
+            Image.new("RGB", (32, 24), "black").save(path)
+            with self.assertRaisesRegex(ValueError, "image_sha256 mismatch.*original.jpg"):
+                match_test_images(root, [target], [item])
+            item["image_sha256"] = heat.sha256(path)
+            with self.assertRaisesRegex(ValueError, "image_sha mismatch.*original.jpg.*paper="):
+                match_test_images(root, [target], [item])
+
     def test_weight_geometry_and_fixed_bonus(self):
         cfg = dict(image_size=32, patch_size=8, eval_size=32, high_weight=.25)
         x = np.broadcast_to(np.arange(5, dtype=np.float32)[None, :, None, None], (5, 5, 4, 4)).copy()
@@ -181,6 +239,10 @@ class LayerStudy(unittest.TestCase):
     def test_pilot_resume_report_relocation_and_tamper(self):
         with TemporaryDirectory() as temp:
             args = fixture(Path(temp))
+            manifest = args.ld_root / "manifest.json"
+            rows = heat.read_json(manifest)
+            rows[0]["rgb_sha256"] = "c" * 64
+            heat.write_json(manifest, rows)
             root = args.final_dir
             snapshot = {p: heat.sha256(p) for p in root.rglob("*") if p.is_file()}
             sha = heat.sha256(root / "predictions_lock.json")
@@ -199,6 +261,7 @@ class LayerStudy(unittest.TestCase):
                     for path, expected in hashes.items():
                         self.assertEqual(hashlib.sha256(archive.read(path)).hexdigest(), expected)
                     self.assertNotIn(b"__DATA__", archive.read("gallery.html"))
+                    self.assertEqual(len(json.loads(archive.read("sampling.json"))["panel"]["rgb_differences"]), 1)
                     for case in d["cases"]:
                         for name, value in case["files"].items():
                             for path in value.values() if isinstance(value, dict) else [value]:

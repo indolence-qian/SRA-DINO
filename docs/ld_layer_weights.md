@@ -17,11 +17,14 @@
   CODE_DIR=$(mktemp -d "$PWD/checkpoint/ld_layer_code.XXXXXXXX")
   git archive FETCH_HEAD | tar -xf - -C "$CODE_DIR"
   LOG=logs/ld_layer_weights_seed42.log
+  touch "$LOG"
+  FIRST_LINE=$(( $(wc -l < "$LOG") + 1 ))
   nohup env PROJECT_ROOT="$PWD" GPU_ID=1 SEED=42 RUN_LOG_PATH=- \
     bash "$CODE_DIR/run_ld_layer_weights.sh" >> "$LOG" 2>&1 </dev/null &
   PID=$!
   echo "PID=$PID  CODE_DIR=$CODE_DIR"
-  tail --pid="$PID" -n 30 -F "$LOG"
+  tail --pid="$PID" -n "+$FIRST_LINE" -F "$LOG"
+  wait "$PID"
 )
 ```
 
@@ -38,6 +41,14 @@
 | WORK_DIR | /mnt/qfg/ld_layer_weights_seed42_v1 | 独立缓存、校准、预测和报告 |
 
 还需要能读取原清单中 VisA 正常 CAL 的原图和相应正常参考图。优先读取已封存的 VisA 四层源特征，没有时用原权重和原库补算。第 1 层未包含在论文四层里，需要从原正常参考独立建库并提取 CAL 分数。LD 若有旧 24 层分数则直接读取，未导出的图用冻结权重补推理。已有文件哈希不匹配会停止。论文基线锁和两条等权对照的原始预测必须保留。无网络训练步骤，不更改原模型、原库或原报告。
+
+## 清单核对与故障定位
+
+每次运行先核对 LD 测试清单和原始文件，成功会打印 `LD preflight passed`。此前若在 `select_panel` 中因 `LD manifest differs from the paper cohort` 退出，尚未写入实验清单或启动推理。重新获取分支代码后可直接用原命令和工作目录重跑，无需删除文件。只想核对清单、打印候选数和抽中名单时，在 nohup 的 env 中加入 `PIPELINE_MODE=check`，此模式不加载权重、不创建实验目录。
+
+- 每张测试图的磁盘文件 SHA-256 必须同时与 LD 转换清单和冻结论文清单一致，且整批一一对应。继续核对类别、尺寸、图像标签、掩码路径是否存在以及 YOLO 标签和框。文件名仅用于提示。
+- 同一个 JPEG 在不同环境解码后的 RGB 哈希可能不同。若原文件字节和其他校验均一致，保留封存图像 ID，记录差异并继续。日志中的 `RGB metadata differences` 给出数量，`sampling.json` 的 `panel.rgb_differences` 保存明细。仅凭旧报错无法认定服务器发生了这种情况。
+- 若实际文件发生变化、漏图、重复，或标签不匹配，预检会停止。根据日志中的文件名、字段和值核对 `LD_DATA_ROOT` 是否指向与原实验一致的数据包。不要改写封存清单或按文件名替换图片。
 
 ## 取样和解释范围
 

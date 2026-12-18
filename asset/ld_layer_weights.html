@@ -96,6 +96,7 @@ $("bars").innerHTML=keys.slice(0,2).map(k=>'<div><h3>'+kind(k)+'</h3>'+d.blocks.
 $("notes").innerHTML="<p>仅 LD 原测试集。结构 ID "+s.structure.join(" / ")+"，外观代理 ID "+s.appearance.join(" / ")+"。排除含 5 的干扰、未归组及混合类别。外观代理不能证明色彩或逻辑推理能力。按种子随机排序，组内优先不同采集组。计划 4 + 4 + 2，缺额从其他合格缺陷补足。候选计数 "+esc(JSON.stringify(s.eligible))+"。</p>"+
 "<p>本次统计覆盖面板全部 "+n+" 张，不能外推到 LD 全集或产线。图库按机位及图像标签分层，按文件名等距抽取 "+pct(d.sampling.fraction)+"，向上取整，实际 "+d.sampling.selected+" 张。正常对照仅作误报观察。图像标签独立于缩放掩码。GT 是矩形框代理，热图不能用于确认缺陷成因。</p>"+
 "<p>改变逐视图视觉距离的层权重，局部 Hann 回贴占 "+pct(d.high_weight)+"。固定 T3 方案沿用封存融合图与距离图之差。两条等权基线直接用封存图和阈值。其他方案在相同的 "+d.thresholds.equal.normal_images+" 张 VisA 正常 CAL 上分别标定，图像 / 像素误报预算 "+pct(d.image_fpr)+" / "+pct(d.pixel_fpr)+"，严格大于阈值。LD 实际误报率可能不同。四层等权复算最大绝对误差 "+d.max_error.toExponential(3)+"。</p><small>原预测锁 "+esc(d.parent_lock)+"<br>本次预测锁 "+esc(d.prediction_lock)+"</small>";
+$("notes").insertAdjacentHTML("beforeend","<p>已逐张核对 "+s.verified_files+" 张 LD 测试图的原始文件 SHA-256、类别、尺寸和图像标签。其中 "+s.rgb_differences.length+" 张的两份清单记录了不同的 RGB 解码哈希，原始文件字节一致。详见 sampling.json。</p>");
 function table(){
  const method=$("method").value;
  $("paired").innerHTML="<strong>"+name(method)+" 相对同分支等权的逐图 AP 变化</strong>　"+keys.slice(0,2).map(k=>{
