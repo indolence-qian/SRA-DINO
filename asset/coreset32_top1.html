@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Top-1 训练与校准 · SRA-DINO</title>
+<style>
+:root{--ink:#162e41;--muted:#526a7b;--edge:#dbe5ea;--sea:#006e65;--mint:#e5f6f1;--blue:#256189;--bad:#ad402c;--paper:#f3f6f8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.65 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+.wrap{margin:auto;width:min(1440px,94%)}
+header{background:linear-gradient(110deg,#102b40,#114451);color:white;padding:27px 0}
+header p{color:#d0e1e8;max-width:900px;margin-bottom:0}
+.eyebrow{font-size:12px;letter-spacing:.13em;color:#93e2d0;font-weight:bold}
+h1,h2,h3{margin:0;line-height:1.45}
+h1{font-size:clamp(22px,2.3vw,33px);margin:6px 0}
+h2{font-size:20px}h3{font-size:16px;margin-bottom:8px}
+p{margin:6px 0;color:var(--muted)}
+small,.small,figcaption{font-size:13px;color:var(--muted)}
+a{color:#135a7b;text-underline-offset:4px}
+aside,section,details.panel{background:white;margin:18px 0;border:1px solid var(--edge);border-radius:12px;padding:22px;scroll-margin-top:90px}
+nav{background:white;position:sticky;top:0;z-index:5;box-shadow:0 1px 0 var(--edge)}
+nav .wrap{padding:10px 0}
+.flex,.tabs,.links{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.links{margin-left:auto;gap:17px;font-size:14px}
+.tabs{gap:3px;background:#edf2f5;padding:4px;border-radius:9px}
+button,input,select{max-width:100%;font:inherit;font-size:14px;color:var(--ink);border:1px solid #bacbd4;background:#fff;border-radius:6px;padding:7px 11px;line-height:1.5;cursor:pointer}
+input[type=search]{cursor:text;width:170px}
+input[type=range]{padding:0;vertical-align:middle;accent-color:var(--sea)}
+option{font-size:14px}
+label{color:var(--muted);font-size:14px;max-width:100%}
+button:disabled{opacity:.45;cursor:default}
+button:not(:disabled):hover{border-color:var(--sea);color:var(--sea)}
+.tabs button{background:none;border:none;font-weight:600;padding:6px 14px}
+.tabs button[aria-pressed=true]{color:white;background:#17465a}
+#arms button[aria-pressed=true]{background:var(--sea)}
+:focus-visible{outline:3px solid #00a49c;outline-offset:2px}
+.badge{display:inline-block;border-radius:5px;background:var(--mint);color:var(--sea);padding:3px 9px;font-size:13px;font-weight:600}
+.push{margin-left:auto}.good{color:var(--sea)}.bad{color:var(--bad)}
+.notice{background:#fff5e3;color:#825018;border-left:3px solid #d19843;padding:9px 13px;margin:12px 0;font-size:14px}
+.notice:empty{display:none}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:14px 0}
+.card{background:#f6f9fa;border-radius:9px;padding:14px 16px}
+.card strong{display:block;font-size:26px;line-height:1.55;font-weight:650}
+.num{font:600 13px/1.5 "Segoe UI",sans-serif;color:var(--sea);margin-right:10px;letter-spacing:.05em}
+.scroll{overflow:auto;max-height:490px;margin:12px 0}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;white-space:nowrap;text-align:right}
+td,th{padding:9px 11px;border-bottom:1px solid var(--edge);background:white}
+th{position:sticky;top:0;background:#edf2f5;color:#36556c;z-index:2;font-weight:600}
+th:first-child,td:first-child{text-align:left;position:sticky;left:0;font-weight:600}
+th:first-child{z-index:3}td:first-child{z-index:1}
+tr.focus td{background:var(--mint);color:#075d53}
+tr:hover td{background:#eff7fc}
+summary{cursor:pointer;font-weight:600;line-height:1.6}
+details[open]>summary{margin-bottom:10px}
+details+details{margin-top:12px}
+.split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:30px}
+.track{height:9px;display:flex;border-radius:3px;background:#e9eff3;overflow:hidden}
+.track i{background:#207c85;display:block;height:100%}
+.shares{display:grid;grid-template-columns:auto minmax(40px,1fr) auto auto auto;align-items:center;gap:14px 10px;font-size:14px;margin:16px 0}
+.shares .track{background:#396e9b;height:13px}
+.shares i{background:#db7e32;margin-left:auto}
+.shares>span{text-align:right}.shares>b{font-weight:600;text-align:left}
+.change{color:#39536a;font-size:13px}
+.colorD{color:#255f90}.colorT{color:#a24c09}
+.dirRow{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(40px,1fr) 65px;align-items:center;gap:9px;font-size:14px;margin:10px 0}
+.dirRow>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dirRow>span:last-child{text-align:right}
+.dot{display:inline-block;height:12px;width:12px;border-radius:3px;vertical-align:-1px;margin-right:7px;box-shadow:inset 0 0 0 1px #122a4020}
+#allDirections td:nth-child(2),#allDirections td:nth-child(3){white-space:normal;text-align:left;min-width:170px}
+#sample{flex:1;min-width:150px;max-width:100%}
+#sampleName{overflow-wrap:anywhere;margin:18px 0 6px}
+#detail{min-width:0}
+figure{min-width:0;margin:0}
+figure b{display:block;font-size:14px;margin-bottom:6px}
+figcaption{margin:5px 0 0}
+.media{background:#eaf0f3;border-radius:6px;overflow:hidden;position:relative;display:grid;align-items:center}
+.media img{width:100%;height:auto;cursor:zoom-in;display:block;grid-area:1/1}
+.media img.layer{opacity:var(--opacity,1)}
+#winning{cursor:crosshair;image-rendering:pixelated}
+#cell{position:absolute;pointer-events:none;outline:1px solid #fff;box-shadow:0 0 0 2px #162e41}
+.rankList{display:grid;grid-template-columns:max-content auto minmax(36px,1fr) max-content;align-items:center;gap:4px 11px;font-size:13px}
+.rankList span:nth-child(4n+1){color:var(--muted);text-align:center}
+.rankList span:nth-child(4n){text-align:right}
+.rankList .track{background:#dbe5ea}
+#rankTitle{font-weight:600;margin-bottom:7px}
+#weights{border-bottom:1px solid var(--edge);margin-bottom:10px;padding-bottom:9px}
+#weights p{margin:7px 0 0}
+.ramp{display:inline-block;vertical-align:middle;width:114px;height:9px;border-radius:5px;background:linear-gradient(90deg,#000079,#005aff,#00e7ff,#77ff8a,#ffe600,#ff5000,#790000);margin:0 8px}
+.inset{padding:14px 16px;border-radius:8px;background:#f3f7f9;grid-column:span 2;overflow-wrap:anywhere}
+#pointer b{font-size:17px}
+#pointer p{font-size:14px;margin:3px 0}
+.palette{display:flex;flex-wrap:wrap;gap:4px;margin:9px 0}
+.palette button{width:26px;padding:3px 0;border-top:6px solid var(--c);border-radius:4px;font-size:12px}
+.palette button[aria-pressed=true]{outline:2px solid #194a63}
+dialog{max-width:min(94vw,1150px);min-width:min(75vw,680px);background:white;border:0;border-radius:12px;padding:16px;color:var(--ink)}
+dialog img{display:block;margin:12px auto 0;max-width:100%;max-height:79vh;width:100%;object-fit:contain}
+dialog::backdrop{background:#081c2ddb}
+#files a{margin:4px 18px 4px 0;display:inline-block}
+code{overflow-wrap:anywhere}
+@media(max-width:1080px){nav{position:static}.links{margin-left:0}.split{grid-template-columns:1fr;gap:16px}section,details.panel{scroll-margin-top:15px}.push{margin-left:0}}
+@media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card{padding:11px}.tabs button{padding:6px 9px}section,details.panel{padding:16px}th:first-child,td:first-child{white-space:normal;min-width:100px;max-width:165px}.links{gap:12px}}
+@media(max-width:540px){.wrap{width:95%}section,details.panel{padding:13px}h2{font-size:18px}.tabs{gap:2px}.tabs button{padding:5px 8px;font-size:13px}.card strong{font-size:22px}.shares{font-size:12px;gap:10px 6px;grid-template-columns:auto minmax(10px,1fr) auto auto 62px}.change{font-size:12px}.rankList{gap:5px 8px;font-size:12px}#sample{flex-basis:100%;order:-1}figure b{font-size:13px}figcaption,small,.small{font-size:12px}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<div class="eyebrow">SRA-DINO　 /　 CORESET 32　 /　 动态方向训练　 /　 <span id="headerVersion"></span></div>
+<h1>Top-1 文本方向选择与双残差校准</h1>
+<p>A 组检验统一校准的作用。B 组固定视觉特征与文本库，比较对照训练、直接 Top-1 训练和渐进 Top-1 训练。</p>
+</div></header>
+<nav><div class="wrap flex">
+<div id="tabs" class="tabs" aria-label="测试数据集"></div>
+<label>类别 <select id="category"></select></label>
+<div class="links"><a href="#performance">全量表现</a><a href="#distribution">方向分布</a><a href="#gallery">逐图对照</a><a href="#audit">评价口径</a></div>
+</div></nav>
+<main class="wrap">
+<section id="performance">
+<div class="flex"><h2><span class="num">01</span><span id="scope"></span></h2><span id="recommend" class="badge push"></span></div>
+<p id="counts"></p><div id="notes" class="notice"></div>
+<div class="flex"><label>实验组 <select id="phase"><option value="B">B · 训练对照</option><option value="A">A · 校准对照</option></select></label>
+<div class="tabs" id="arms" aria-label="选择方案"></div>
+<label>对照 <select id="control"></select></label><label>融合系数 <select id="lambda"><option value="fixed">统一 0.10</option><option value="chosen">各方案由 VisA 选择</option></select></label></div>
+<p id="explanation"></p>
+<div class="grid" id="cards"></div>
+<p id="transitions" class="small"></p>
+<div class="flex" style="margin-top:20px"><h3 style="margin:0">全量评价指标</h3>
+<div class="tabs push" id="metricTabs" aria-label="选择指标范围"></div></div>
+<div id="performanceTable"></div>
+<p class="small">图像 AUROC 衡量整图排序，像素 AP 和 AUPRO 衡量定位表现。数据集指标取有效类别的平均值，误报、漏报按图片数合计。Dice 表示有前景标注的异常图上预测与标注的重合度。</p>
+<details style="margin-top:13px"><summary>按类别查看指标</summary>
+<label>评价方案 <select id="categoryMethod"></select></label><div id="categoryTable"></div></details>
+</section>
+<section id="distribution">
+<div class="split">
+<div><h2><span class="num">02</span>两条分支的得分占比</h2>
+<p id="shareLabel"></p><div id="shareBars" class="shares"></div>
+<p class="small">区域占比按该分支的分数之和除以融合总分计算。末列显示双残差占比较当前对照的变化，单位为百分点。结合标注区域与背景的变化可判断加分是否集中。最高分位置取各方案的融合峰值。</p>
+</div>
+<div><h2>各方向取得最高响应的频率</h2>
+<p id="frequencyLabel"></p><div id="topDirections"></div>
+<p class="small">按整图视图统计每个图像块的第一名，含正常区域。切换训练权重可比较方向集中程度。响应最高的方向可能未通过正值筛选，无法据此认定缺陷类型。</p>
+</div>
+</div>
+<details style="margin-top:15px"><summary>查看全部 24 对文本与对应颜色</summary><div id="allDirections"></div></details>
+</section>
+<section id="gallery">
+<div class="flex"><h2><span class="num">03</span>逐图检测与定位对照</h2>
+<label class="push">当前方案 <select id="galleryArm"></select></label></div>
+<p id="sampling"></p>
+<div class="flex" style="margin:12px 0">
+<label>筛选依据 <select id="method"></select></label>
+<label>样本表现 <select id="filter"></select></label>
+<input type="search" id="search" placeholder="检索文件名" aria-label="检索文件名"><button id="reset">重置筛选</button>
+</div>
+<div class="flex"><button id="prev">上一张</button><select id="sample" aria-label="选择图片"></select><button id="next">下一张</button><small id="counter" aria-live="polite"></small></div>
+<div id="detail"></div>
+</section>
+<details class="panel" id="audit"><summary>源域选择、阈值与复核记录</summary><div id="protocol"></div></details>
+<section id="files"><h2>全量数据与实验记录</h2>
+<a href="summary.csv">数据集汇总</a><a href="per_category.csv">类别指标</a><a href="per_image.csv">逐图结果</a><a href="contributions.csv">分支占比</a><a href="directions.csv">方向统计</a><a href="training.csv">训练记录</a><a href="visA_sweep.csv">权重选择</a><a href="protocol.json">实验参数</a>
+<p class="small">完整解压后可离线使用，请保留资源目录。<span id="version"></span></p>
+</section>
+</main>
+<dialog id="zoom"><div class="flex"><b id="zoomTitle"></b><button id="close" style="margin-left:auto">关闭</button></div><img id="zoomImage" alt="放大查看"></dialog>
+<script src="results.js"></script>
+<script>
+"use strict";
+const R=report, S=R.source, $=id=>document.getElementById(id);
+const titles={mvtec:"MVTec AD",btad:"BTAD",mpdd:"MPDD",ld:"LD"};
+const arms=Object.keys(S.design);
+const armNames=Object.fromEntries(arms.map(k=>[k,k+" · "+S.design[k][0]]));
+const phaseArms=()=>arms.filter(k=>k[0]===arm[0]);
+const effective=k=>$("lambda").value==="chosen"&&S.selected[k]?S.selected[k]:k;
+const strength=k=>S.methods[effective(k)]?.strength??0;
+const bank=()=>S.design[arm][1];
+const ref=()=>effective($("control").value);
+const brief=k=>S.design[k]?armNames[k]+" λ="+strength(k):S.names[k];
+const regions={all:"整图",gt:"标注区域",background:"背景",small:"小标注区域",peak:"最高分位置"};
+const outcome={TP:"检出异常",TN:"正确判为正常",FP:"误报",FN:"漏报"};
+const esc=x=>String(x).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt=(x,n=2)=>Number.isFinite(x)?x.toFixed(n):"不适用";
+const pct=x=>Number.isFinite(x)?fmt(x*100)+"%":"不适用";
+const count=x=>x.toLocaleString("zh-CN");
+const num=i=>String(i+1).padStart(2,"0");
+const methods=Object.keys(S.names);
+const currentArms=Object.fromEntries(arms.map(a=>[a,armNames[a]]));
+const datasets=Object.fromEntries(Object.entries(titles).filter(([k])=>R.cases.some(c=>c.dataset===k)));
+const text=m=>m+"_text";
+const color=i=>/^#[0-9a-f]{6}$/i.test(R.prompts[i].color)?R.prompts[i].color:"#8a979e";
+const promptLabel=i=>`<i class="dot" style="background:${color(i)}"></i>${num(i)}　${esc(R.prompts[i].cn)}`;
+function options(o){return Object.entries(o).map(([k,t])=>`<option value="${esc(k)}">${esc(t)}</option>`).join("")}
+function tabs(id,choices,selected,fn){
+ const el=$(id);
+ el.innerHTML=Object.entries(choices).map(([k,t])=>`<button value="${esc(k)}" aria-pressed="${selected===k}">${esc(t)}</button>`).join("");
+ el.querySelectorAll("button").forEach(b=>b.onclick=()=>fn(b.value))
+}
+function table(headers,rows,focus=-1){
+ return `<div class="scroll"><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead><tbody>${rows.map((row,i)=>`<tr class="${focus===i?"focus":""}">${row.map(v=>"<td>"+v+"</td>").join("")}</tr>`).join("")}</tbody></table></div>`
+}
+const names=m=>esc(S.names[m]);
+let ds="",category="",arm="B1",group=[],gallery=[],index=0,mode="joint",opacity=100;
+function result(m){
+ return (category?R.points:R.summary).find(p=>p.dataset===ds&&(!category||p.category===category)&&p.method===m)
+}
+function selectDataset(key){
+ ds=key;
+ tabs("tabs",datasets,key,selectDataset);
+ const cats=[...new Set(R.cases.filter(c=>c.dataset===ds).map(c=>c.category))].sort();
+ $("category").innerHTML='<option value="">全部类别</option>'+cats.map(c=>`<option>${esc(c)}</option>`).join("");
+ changeScope()
+}
+function changeScope(){
+ category=$("category").value;
+ group=R.cases.filter(c=>c.dataset===ds&&(!category||c.category===category));
+ const data=result("B0"),categories=R.points.filter(p=>p.dataset===ds&&p.method==="B0"&&(!category||p.category===category));
+ const invalid=categories.filter(p=>p.I_AUROC==null),warnings=[];
+ $("scope").textContent=titles[ds]+"　/　"+(category||"全部类别");
+ $("counts").textContent=`全量 ${count(group.length)} 张，其中正常 ${count(data.normal_images)} 张、异常 ${count(data.abnormal_images)} 张。图像 AUROC 可计算类别 ${categories.length-invalid.length} / ${categories.length}。`;
+ if(ds==="ld")warnings.push("LD 的白色标注区域来自矩形框，定位指标衡量与框内区域的重合程度。");
+ if(invalid.length)warnings.push(invalid.map(p=>p.category).join("、")+" 仅有一种图像标签，图像 AUROC 不适用。");
+ if(data.empty_masks)warnings.push(`${data.empty_masks} 张异常图片的像素标注为空，保留异常图像标签，无正定位像素。`);
+ $("notes").textContent=warnings.join(" ");
+ $("sampling").textContent=`当前图库收录 ${group.filter(c=>c.gallery).length} / ${group.length} 张。按数据集、类别和正常或异常标签分层，每层按文件名等距抽取 ${pct(R.fraction)}，向上取整。上方指标与方向分布覆盖全部图片。`;
+ $("filter").value="all"; $("search").value="";
+ selectArm(arm,!!$("control").value)
+}
+function selectArm(a,keep=false){
+ const id=gallery[index]?.id;
+ arm=a;
+ $("phase").value=a[0];
+ $("galleryArm").value=a;
+ const list=phaseArms(),d=a[0]+"D";
+ tabs("arms",Object.fromEntries(list.map(k=>[k,armNames[k]])),arm,selectArm);
+ if(!keep){
+  $("control").innerHTML=options(Object.fromEntries([d,...list.filter(k=>k!==a)].map(k=>[k,S.names[k]])));
+  $("control").value=S.design[a][3]
+ }
+ const target=effective(a),comparison=ref(),other=$("control").value;
+ const desc={
+ A0:"旧均值权重，24 个方向取均值。",A1:"均值训练，按 Top-1 独立估计校准尺度。",A2:"保持 A1 的原始分数，改用均值基线的校准尺度。",
+ A3:"均值训练，取前三个方向的平均分。",A4:"均值训练，取前五个方向的平均分。",
+ B0:"原均值权重在本批次的结果。",B1:"训练与推理均使用最高分方向。与 B4 比较可检验训练方式的作用。",
+ B2:"前半程降低 Softmax 温度，后半程与推理均使用 Top-1。",B3:"使用 B1 的同一快照，推理时对 24 个方向求均值。",
+ B4:"保留原均值训练权重，仅在推理时切换到 Top-1。"};
+ $("recommend").textContent="VisA 为 "+arm+" 选定 λ="+S.best[arm];
+ $("explanation").textContent=desc[a]+" 当前比较 "+brief(a)+" 与 "+brief(other)+"。"+(strength(a)===0?"当前方案仅使用视觉距离。":"");
+ const p=result(target),base=result(comparison);
+ const fields={I_AUROC:"图像 AUROC",P_AP:"像素 AP",PRO_exact:"AUPRO@0.30",mean_dice:"定位重合度 Dice"};
+ $("cards").innerHTML=Object.entries(fields).map(([k,title])=>{
+  const d=p[k]==null||base[k]==null?null:100*(p[k]-base[k]);
+  const info=d==null?"差值不适用":`${d>0?"+":""}${fmt(d,3)} 个百分点`;
+  return `<div class="card"><b>${title}</b><strong>${pct(p[k])}</strong><small class="${d>0?"good":d<0?"bad":""}">${info}</small></div>`
+ }).join("");
+ const moved=(from,to)=>group.filter(c=>c.metrics[comparison].outcome===from&&c.metrics[target].outcome===to).length;
+ $("transitions").textContent=`${armNames[a]}融合共误报 ${p.FP} 张，漏报 ${p.FN} 张。`+(`与所选对照相比，纠正漏报 ${moved("FN","TP")} 张，新增漏报 ${moved("TP","FN")} 张，消除误报 ${moved("FP","TN")} 张，新增误报 ${moved("TN","FP")} 张。`);
+ showMetrics(mode);showShares();showDirections();filterGallery(id)
+}
+const metricColumns=["图片数","图像 AUROC","像素 AUROC","像素 AP","AUPRO@0.30","Dice","误报","漏报","图像召回","像素召回","背景误报率","小区域命中"];
+function metricRow(p){
+ return [p.images,pct(p.I_AUROC),pct(p.P_AUROC),pct(p.P_AP),pct(p.PRO_exact),pct(p.mean_dice),p.FP,p.FN,pct(p.image_recall),pct(p.pixel_recall_source_threshold),pct(p.background_FPR_source_threshold),p.small_components?p.small_hits_source_threshold+" / "+p.small_components:"不适用"]
+}
+function showMetrics(which){
+ mode=which;
+ tabs("metricTabs",{joint:"距离与融合",alone:"仅双残差正响应"},mode,showMetrics);
+ const list=mode==="joint"?[arm[0]+"D",...phaseArms()]:phaseArms();
+ const active=mode==="joint"?effective(arm):text(arm);
+ $("performanceTable").innerHTML=table(["方案",...metricColumns],list.map(k=>mode==="joint"?
+  [esc(brief(k)),...metricRow(result(effective(k)))]:[names(text(k)),...metricRow(result(text(k)))]),list.indexOf(arm));
+ $("categoryMethod").value=active;showCategories()
+}
+function showCategories(){
+ const m=$("categoryMethod").value;
+ const data=R.points.filter(p=>p.dataset===ds&&p.method===m&&(!category||p.category===category));
+ $("categoryTable").innerHTML=table(["类别",...metricColumns],data.map(p=>[esc(p.category),...metricRow(p)]))
+}
+function share(q){const total=q[0]+q[1];return total>0?q[1]/total:null}
+function groupShare(method,key){
+ const total=[0,0];
+ for(const c of group){
+  const r=c.shares[method][key];total[0]+=r[0];total[1]+=r[1]
+ }
+ return share(total)
+}
+function showShares(){
+ $("shareLabel").textContent=`${armNames[arm]}融合，双残差正响应乘以 ${fmt(strength(arm),3)} 后加到视觉距离上。`;
+ $("shareBars").innerHTML='<small>统计区域</small><span></span><span class="colorD">视觉距离</span><span class="colorT">双残差</span><span class="change">双残差变化</span>'+Object.entries(regions).map(([k,title])=>{
+  const ratio=groupShare(effective(arm),k),base=groupShare(ref(),k);
+  const diff=ratio==null||base==null?null:100*(ratio-base);
+  const change=diff==null?"不适用":(diff>0?"+":"")+fmt(diff,3);
+  return `<b>${title}</b><div class="track" ${ratio==null?'style="background:#e3eaef"':""}><i style="width:${100*(ratio||0)}%"></i></div><span>${pct(ratio==null?null:1-ratio)}</span><span>${pct(ratio)}</span><span class="change">${change}</span>`
+ }).join("")
+}
+function showDirections(){
+ const totals=R.prompts.map((_,i)=>group.reduce((n,c)=>n+c.counts[bank()][i],0));
+ const sum=totals.reduce((a,b)=>a+b,0),order=totals.map((_,i)=>i).sort((a,b)=>totals[b]-totals[a]);
+ $("frequencyLabel").textContent=`当前 ${arm} 共 ${count(sum)} 个图像块。对照方案中相同方向的频率见下方展开表。`;
+ $("topDirections").innerHTML=order.slice(0,5).map(i=>`<div class="dirRow"><span title="${esc(R.prompts[i].cn)}">${promptLabel(i)}</span><div class="track"><i style="width:${sum?100*totals[i]/sum:0}%;background:${color(i)}"></i></div><span>${pct(sum?totals[i]/sum:null)}</span></div>`).join("");
+ const keys=["A","B","hard","anneal"];
+ $("allDirections").innerHTML=table(["方向","正常文本","异常文本","当前图像块数","A 组","B 均值训练","B 直接训练","B 渐进训练"],order.map(i=>[promptLabel(i),esc(R.prompts[i].normal),esc(R.prompts[i].abnormal),count(totals[i]),...keys.map(k=>pct(group.reduce((v,c)=>v+c.counts[k][i],0)/sum))]))
+}
+
+const filters={all:"全部样本",normal:"正常图",abnormal:"异常图",correct:"图像判断正确",wrong:"图像判断错误",TP:"检出异常",TN:"正确判为正常",FP:"误报",FN:"漏报",high:"定位重合度 ≥ 50%",low:"定位重合度 < 10%",empty:"异常图标注为空",recovered:"较对照纠正漏报",missed:"较对照新增漏报",resolved:"较对照消除误报",introduced:"较对照新增误报",better:"较对照定位改善",worse:"较对照定位下降"};
+let lastBlock=null;
+let activeRanks=null;
+function loadRanks(id,all){
+ if(activeRanks?.id===id)activeRanks.draw(Uint8Array.from(atob(all[bank()]),v=>v.charCodeAt(0)))
+}
+function showWeights(data,block,location,method){
+ const step=data.length/5,k=S.design[method][2];
+ const rows=Array.from({length:5},(_,i)=>{
+  const j=data[i*step+block],w=i<k?1/k:0;
+  return `<span>${i+1}</span><span>${promptLabel(j)}</span><div class="track"><i style="background:${color(j)};width:${w*100}%"></i></div><span>${pct(w)}</span>`
+ });
+ $("rankTitle").textContent=location+" · "+armNames[method]+" · 前五名方向权重"+(k===24?"（其余 19 个方向均分剩余权重）":"");
+ $("rankList").innerHTML=rows.join("")
+}
+function filterGallery(retain){
+ const query=$("search").value.trim().toLowerCase(),key=$("filter").value;
+ const m={active:effective(arm),branch:text(arm),control:ref(),distance:arm[0]+"D"}[$("method").value];
+ const matches=group.filter(c=>{
+  const q=c.metrics[m],b=c.metrics[ref()];
+  const flags={all:true,normal:!c.label,abnormal:c.label,correct:q.outcome[0]==="T",wrong:q.outcome[0]==="F",
+   high:q.dice!=null&&q.dice>=.5,low:q.dice!=null&&q.dice<.1,empty:q.empty_anomaly_mask,
+   recovered:b.outcome==="FN"&&q.outcome==="TP",missed:b.outcome==="TP"&&q.outcome==="FN",
+   resolved:b.outcome==="FP"&&q.outcome==="TN",introduced:b.outcome==="TN"&&q.outcome==="FP",
+   better:q.dice!=null&&b.dice!=null&&q.dice>b.dice,worse:q.dice!=null&&b.dice!=null&&q.dice<b.dice};
+  return c.filename.toLowerCase().includes(query)&&(key===q.outcome||flags[key])
+ });
+ gallery=matches.filter(c=>c.gallery);
+ $("counter").textContent=`全量符合 ${matches.length} 张，图库符合 ${gallery.length} 张`;
+ $("sample").innerHTML=gallery.map((c,i)=>`<option value="${i}">${esc(c.category)} · ${esc(c.filename)}</option>`).join("");
+ showCase(Math.max(0,gallery.findIndex(c=>c.id===retain)))
+}
+function showCase(i){
+ activeRanks=null;
+ index=i;
+ $("prev").disabled=i<=0;$("next").disabled=i>=gallery.length-1;
+ $("sample").selectedIndex=i;
+ if(!gallery.length){
+  $("detail").innerHTML='<p class="notice">当前图库中没有符合条件的图片。可重置筛选或查看全量逐图结果。</p>';
+  return
+ }
+ const c=gallery[i],prefix="images/"+encodeURIComponent(c.id)+"/",met=c.metrics,a=effective(arm),t=text(arm),q=met[a],d=arm[0]+"D",comparison=ref();
+ function fig(title,key,caption="",layer=false){
+  const url=prefix+(key==="winner"?bank()+"_winner":key)+((key==="gt"||key==="winner"||key.endsWith("_share"))?".png":".jpg");
+  return `<figure><b>${title}</b><div class="media">${layer?'<img alt="原图" src="'+prefix+'original.jpg">':""}<img alt="${title}" src="${url}" ${key==="winner"?'id="winning"':""} class="${layer?"layer":""}"></div><figcaption>${caption}</figcaption></figure>`
+ }
+ function caption(m){
+  const r=met[m];
+  return `<span class="${r.outcome[0]==="T"?"good":"bad"}">${outcome[r.outcome]}</span>　Dice ${pct(r.dice)}`
+ }
+ const side=c.side,heatMax=Math.max(1.5*S.thresholds[t].pixel,1e-6);
+ let ranks=null;
+ const upper=fig("原图","original",c.label?"数据集标注为异常":"数据集标注为正常")+
+  fig("人工标注区域","gt",ds==="ld"?"白色区域为标注框范围":"白色区域为标注前景")+
+  fig("视觉距离",d,caption(d),true)+fig(armNames[arm]+" · 仅双残差",t,caption(t),true);
+ const lower=fig("对照 · "+brief($("control").value),comparison,caption(comparison),true)+
+  fig("当前 · "+brief(arm),a,caption(a),true)+
+  fig("对照定位误差",comparison+"_error","绿为正确定位，红为误报，蓝为漏检")+
+  fig("当前定位误差",a+"_error","绿为正确定位，红为误报，蓝为漏检");
+ const shareLabel=`标注区域 ${pct(share(c.shares[a].gt))}　峰值 ${pct(share(c.shares[a].peak))}`;
+ const rows=methods.map(m=>{
+  const v=met[m],tone=v.outcome[0]==="T"?"good":"bad";
+  return [names(m),`<span class="${tone}">${outcome[v.outcome]}</span>`,fmt(v.score,5),fmt(v.image_threshold,5),fmt(v.pixel_threshold,5),pct(v.dice),pct(v.recall),pct(v.background_fpr)]
+ });
+ $("detail").innerHTML=`<h3 id="sampleName">${i+1} / ${gallery.length}　${esc(c.category)} · ${esc(c.filename)}</h3>
+ <div class="flex"><span>所选融合${outcome[q.outcome]}，图像分 ${fmt(q.score,5)}，图像阈值 ${fmt(q.image_threshold,5)}。</span>
+ <label class="push">热图不透明度 <input type="range" min="0" max="100" value="${opacity}" id="opacity"> <output id="opacityValue">${opacity}%</output></label></div>
+ ${q.empty_anomaly_mask?'<p class="notice">异常图像的像素标注为空，Dice 与标注覆盖率不适用。</p>':!c.label?'<p class="small">正常图无前景标注。局部超出像素阈值仍会产生背景误报，整图判定另用图像阈值。</p>':""}
+ <div class="grid">${upper}${lower}</div>
+ <p class="small">低<span class="ramp"></span>高　距离和融合热图统一显示 0 至 ${fmt(1.5*S.thresholds.B0.pixel,5)}，当前双残差单分支显示 0 至 ${fmt(heatMax,5)}。超出范围的值按端点着色。点击图片可放大查看。</p>
+ <div class="grid">
+ ${fig("融合中双残差的得分占比",a+"_share",shareLabel)}
+ ${fig("整图视图 · 最高响应方向","winner",`每个颜色代表一个方向，网格 ${side} × ${side}。`)}
+ <div class="inset">
+ <div id="weights"><div id="rankTitle"></div><div id="rankList" class="rankList"></div>
+ <p class="small">按方向响应从高到低排列，同分时编号小的在前。这里展示双残差分支内部的方向权重。汇总后经校准，仅正响应参与融合。两个分支的实际得分占比见占比图。</p></div>
+ <div id="pointer" aria-live="polite"></div>
+ <div class="palette" id="palette">${R.prompts.map((p,k)=>`<button title="${esc(p.cn)}" value="${k}" style="--c:${color(k)}" aria-label="方向 ${num(k)} ${esc(p.cn)}">${num(k)}</button>`).join("")}</div>
+ <small>移动鼠标或点按方向图查看图像块，也可按编号查阅文本。此处仅展示整图视图，融合热图还使用局部视图。</small>
+ </div></div>
+ <p class="small">双残差占比色标　0%<span class="ramp"></span>100%　灰色表示融合总分为零。方向图的颜色仅区分文本方向，热图和方向图都无法直接解释缺陷成因。</p>
+ <details><summary>查看该图所有方案的检测与定位结果</summary>${table(["评价方案","图像判定","最高分","图像阈值","像素阈值","Dice","标注覆盖率","背景误报率"],rows,methods.indexOf(a))}
+ <small>A、B 两组复算差值的最大绝对值为视觉距离 ${fmt(c.distance_drift,6)}，均值双残差正响应 ${fmt(c.mean_drift,6)}。</small></details>`;
+ function setOpacity(){
+  opacity=Number($("opacity").value);
+  $("detail").style.setProperty("--opacity",opacity/100);
+  $("opacityValue").textContent=opacity+"%"
+ }
+ $("opacity").oninput=setOpacity;setOpacity();
+ const palette=[...$("palette").querySelectorAll("button")];
+ $("winning").parentElement.insertAdjacentHTML("beforeend",'<span id="cell"></span>');
+ function direction(k,location){
+  const p=R.prompts[k];
+  if(!p)return;
+  const freq=c.counts[bank()][k]/(side*side);
+  $("pointer").innerHTML=`<b>${promptLabel(k)}</b>　<small>${location} · 本图排名第一的频率 ${pct(freq)}</small><p>正常文本　${esc(p.normal)}</p><p>异常文本　${esc(p.abnormal)}</p>`;
+  palette.forEach((el,j)=>el.setAttribute("aria-pressed",String(k===j)))
+ }
+ function showBlock(x,y){
+  const location=`第 ${y+1} 行、第 ${x+1} 列`,block=y*side+x;
+  lastBlock={id:c.id,x,y};
+  if(ranks){
+   const step=100/side;
+   Object.assign($("cell").style,{left:x*step+"%",top:y*step+"%",width:step+"%",height:step+"%"});
+   showWeights(ranks,block,location,arm)
+  }
+  if(ranks)direction(ranks[block],"该位置第一名")
+ }
+ function probe(e){
+  const box=e.currentTarget.getBoundingClientRect();
+  const cell=f=>Math.min(side-1,Math.max(0,Math.floor(f*side)));
+  const x=cell((e.clientX-box.left)/box.width),y=cell((e.clientY-box.top)/box.height);
+  showBlock(x,y)
+ }
+ $("winning").onpointermove=probe;$("winning").onpointerdown=probe;
+ palette.forEach(el=>el.onclick=()=>direction(Number(el.value),"文本查询"));
+ activeRanks={id:c.id,draw:data=>{
+  ranks=data;
+  const center=Math.floor(side/2);
+  if(lastBlock?.id===c.id)showBlock(lastBlock.x,lastBlock.y);
+  else showBlock(center,center)
+ }};
+ const script=document.createElement("script");
+ script.src=prefix+"ranks.js";
+ script.onerror=()=>{if(activeRanks?.id===c.id)$("rankTitle").textContent="缺少该图的方向记录，请完整解压 ZIP。"};
+ $("detail").appendChild(script)
+}
+function showProtocol(){
+ const sweep=arms.map(k=>[armNames[k],...S.sweep[k].map(x=>x.strength===S.best[k]?"<b class='good'>"+pct(x.quality)+" ✓</b>":pct(x.quality)),S.best[k]]);
+ const logs=S.training.history.flatMap(x=>["hard","anneal"].map(k=>{
+  const v=x[k];return [k==="hard"?"直接":"渐进",x.epoch,v.tau===0?"Top-1":"温度 "+fmt(v.tau,4),fmt(v.loss,5),pct(v.P_AP),pct(v.PRO_exact),pct(v.quality),S.training.snapshots[k].epoch===x.epoch?"选定":v.eligible?"候选":"过渡"]
+ }));
+ const thresholds=methods.map(k=>[names(k),fmt(S.thresholds[k].image,6),fmt(S.thresholds[k].pixel,6)]);
+ const scales=k=>S[k].scale[0].map(x=>fmt(x,5)).join(" / ");
+ const centers=k=>S[k].center[0].map(x=>fmt(x,5)).join(" / ");
+ $("protocol").innerHTML=`<p>使用 VisA 训练集 ${count(R.experiment.train_images)} 张图训练两个对齐模块，DINO、CLIP 和正常库固定。先逐方向对各层点积求均值，再在每个视图、每个位置选择方向。整图占 ${pct(1-S.beta)}，局部图占 ${pct(S.beta)}。原基线为第 ${S.epoch} 轮。${R.experiment.previous?"A 组复用上一版方向缓存。":"上一版方向缓存缺失，A 组使用原均值快照补推理。"}B 组共用同批次的视觉残差。</p>
+ <p>整图 / 局部的统一校准中心为 ${centers("shared")}，尺度为 ${scales("shared")}。仅 A1 使用独立中心 ${centers("independent")} 和尺度 ${scales("independent")}。校准后仅正响应进入融合。</p>
+ <h3>VisA 验证集的融合系数比较</h3><p>共 ${S.n_val} 张图，验证网格为 ${S.val_size} × ${S.val_size}。勾选处为该方案的最高验证分，按类别平均的像素 AP 和 AUPRO@0.30 各占一半。并列时选较小系数，λ 为 0 表示仅保留视觉距离。目标数据只用于评价。</p>
+ ${table(["方案",...S.grid.map(x=>"λ="+x),"选定 λ"],sweep)}
+ <h3>逐轮训练记录</h3><p>两组具有相同的初始权重、样本顺序和优化设置，按 λ=0.05 的验证分分别选轮次。渐进组仅在完成硬选择训练的轮次中选取快照。</p>
+ ${table(["训练方式","轮次","训练读出","损失","像素 AP","AUPRO","验证分","状态"],logs)}
+ <h3>检测与定位阈值</h3><p>VisA 独立正常校准集 ${S.n_cal} 张图，图像和像素误报预算为 ${pct(S.image_fpr)} 和 ${pct(S.pixel_fpr)}。以 ${S.eval_size} × ${S.eval_size} 全图最大值判断整图，图像与像素分别严格大于各自阈值时判为异常。小区域指面积不超过评价网格 0.1% 的八连通标注区域，覆盖达到 10% 计为命中。不同阈值可能改变判定，应结合排序指标比较。</p>
+ ${table(["方案","图像阈值","像素阈值"],thresholds)}
+ <p class="small">原始预测锁 <code>${esc(R.experiment.parent)}</code><br>当前预测锁 <code>${esc(R.evaluation.predictions)}</code></p>`
+}
+$("phase").onchange=e=>selectArm(e.target.value==="A"?"A2":"B1");
+$("lambda").onchange=$("control").onchange=()=>selectArm(arm,true);
+$("category").onchange=changeScope;
+$("categoryMethod").innerHTML=options(S.names);$("categoryMethod").onchange=showCategories;
+$("galleryArm").innerHTML=options(currentArms);$("galleryArm").onchange=e=>selectArm(e.target.value);
+$("method").innerHTML=options({active:"所选融合",branch:"所选双残差正响应",control:"当前对照",distance:"同批视觉距离"});
+$("filter").innerHTML=options(filters);
+$("method").onchange=$("filter").onchange=$("search").oninput=()=>filterGallery();
+$("reset").onclick=()=>{$("method").value="active";$("filter").value="all";$("search").value="";filterGallery()};
+$("sample").onchange=e=>showCase(Number(e.target.value));
+$("prev").onclick=()=>showCase(index-1);$("next").onclick=()=>showCase(index+1);
+$("detail").onclick=e=>{
+ if(e.target.tagName==="IMG"&&e.target.id!=="winning"){
+  $("zoomTitle").textContent=e.target.alt;$("zoomImage").src=e.target.src;$("zoom").showModal()
+ }
+};
+$("close").onclick=()=>$("zoom").close();
+
+$("headerVersion").textContent=$("version").textContent="版本 "+R.version;
+showProtocol();
+selectDataset(datasets.ld?"ld":Object.keys(datasets)[0]);
+</script>
+</body>
+</html>
